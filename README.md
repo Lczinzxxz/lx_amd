@@ -2,16 +2,35 @@
 
 Launcher portátil e camada de compatibilidade para GPUs AMD no Windows x64.
 
-## Download
+## Requisitos
 
-Baixe `lx_amd-portavel-publico.exe` na [página de lançamentos](https://github.com/lxferramentas/lx_amd/releases). O EXE extrai o motor e o menu na primeira abertura.
+- Windows 10 ou 11 de 64 bits, processador com AVX2 e GPU AMD com DirectX 12, Shader Model 6.6 e mesh shaders.
+- PowerShell 7.4 ou superior. [Instalação oficial da Microsoft](https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-windows).
+- Uma instalação compatível do jogo e uma pasta gravável para o lx_amd.
 
-## Como testar
+## Instalação no PC
 
-1. Use Windows 10 ou 11, PowerShell 7.4 ou superior, CPU com AVX2 e GPU AMD com DirectX 12, Shader Model 6.6 e mesh shaders.
-2. Abra o EXE. Coloque sua tabela `bcpack-tables.bin` em `lx_amd-portavel-publico/dados/`. O arquivo é fornecido separadamente pelo usuário.
-3. Selecione no menu a pasta da sua instalação compatível e clique em **Jogar**.
+1. Baixe `lx_amd-portavel-publico.exe` e salve-o em uma pasta sua, como `D:\Jogos\lx_amd\`. [Lançamentos do lx_amd](https://github.com/lxferramentas/lx_amd/releases).
+2. Abra o EXE uma vez. Ele cria a pasta `lx_amd-portavel-publico` ao lado do arquivo e abre o menu.
+3. Baixe `bcpack-tables.bin` e copie para `lx_amd-portavel-publico\dados\`. Mantenha o nome e a extensão `.bin`. [Baixar bcpack-tables.bin](https://raw.githubusercontent.com/eikkapine/jaxe/3592b6a07c2c2a13ec714b74f5cf76fb851e1174/crates/jaxe-formats/src/bcpack-tables.bin).
+4. No menu do lx_amd, clique em **Procurar** e selecione a pasta da sua instalação que contém `game_scarlett_master.exe`. Salve as configurações para guardar o caminho e clique em **Jogar**.
 
-O perfil inicial gera imagem em 1080p com Nitidez FSR e Frame Generation. A edição é experimental. A estabilidade em movimento, o consumo de memória e as texturas ainda estão em teste.
+Confirme a estrutura da pasta de dados.
 
-O código correspondente e as licenças dos componentes acompanham a versão.
+```text
+lx_amd-portavel-publico/
+└── dados/
+    └── bcpack-tables.bin
+```
+
+O SHA-256 esperado da tabela é `1F1D4760419202BB5672F0C428CE51E456B5D08FBAEC8F371D043FD94E01C36B`. Para conferir, abra o PowerShell na pasta do EXE e execute o comando abaixo.
+
+```powershell
+Get-FileHash -LiteralPath ".\lx_amd-portavel-publico\dados\bcpack-tables.bin" -Algorithm SHA256
+```
+
+## Perfil inicial
+
+O perfil inicial gera imagem em 1080p com Nitidez FSR e Frame Generation. **Preparar shaders** reaproveita os pipelines registrados em partidas anteriores. Consulte os logs pelo menu se a inicialização falhar. A estabilidade em movimento, o consumo de memória e as texturas ainda estão em teste.
+
+O código correspondente e as licenças dos componentes acompanham cada lançamento.

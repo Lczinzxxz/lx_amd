@@ -34,3 +34,7 @@ Get-FileHash -LiteralPath ".\lx_amd-portavel-publico\dados\bcpack-tables.bin" -A
 O perfil inicial gera imagem em 1080p com Nitidez FSR e Frame Generation. **Preparar shaders** reaproveita os pipelines registrados em partidas anteriores. Consulte os logs pelo menu se a inicialização falhar. A estabilidade em movimento, o consumo de memória e as texturas ainda estão em teste.
 
 O código correspondente e as licenças dos componentes acompanham cada lançamento.
+
+## Como atualizar
+
+Veja a instalação em outro PC, a atualização pela internet e a opção de voltar à versão anterior. [Passo a passo para atualizar o portátil](COMO-ATUALIZAR.md).

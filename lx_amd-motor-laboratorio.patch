@@ -1,3 +1,1183 @@
+diff --git a/apps/jaxe/build.rs b/apps/jaxe/build.rs
+index efc6bb9f4a3081de6f1fceb9dd2ba96a21848e69..b3b7cd7cc7d1d155d628393c7a133f826b5725f3 100644
+--- a/apps/jaxe/build.rs
++++ b/apps/jaxe/build.rs
+@@ -7,6 +7,12 @@ fn main() {
+     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() != Ok("msvc") {
+         return;
+     }
++    let out = PathBuf::from(std::env::var_os("OUT_DIR").expect("cargo sets OUT_DIR"));
++    let icon = out.join("lx_amd-icon.res");
++    std::fs::write(&icon, windows_icon(include_bytes!("src/lx_amd.ico")))
++        .expect("write the application icon resource");
++    println!("cargo::rerun-if-changed=src/lx_amd.ico");
++    println!("cargo::rustc-link-arg-bins={}", icon.display());
+     // The D3D12 Agility SDK exports (src/agility.rs), only when `cargo xtask
+     // agility` has put the runtime in this profile's `D3D12\` folder. D3D12
+     // uses the runtime an executable names only if it is there: with the
+@@ -14,7 +20,6 @@ fn main() {
+     // too, D3D12_ERROR_INVALID_REDIST) instead of falling back to the in-box
+     // runtime. Without the folder the executable names none, as before.
+     // OUT_DIR is <target>/<profile>/build/<package>-<hash>/out.
+-    let out = PathBuf::from(std::env::var_os("OUT_DIR").expect("cargo sets OUT_DIR"));
+     let core = out
+         .ancestors()
+         .find(|p| p.file_name().is_some_and(|n| n == "build"))
+@@ -49,3 +54,37 @@ fn main() {
+         }
+     }
+ }
++
++/// An ICO contains the images and their directory. The PE uses a resource
++/// per image and a separate directory whose entries refer to resource IDs.
++fn windows_icon(ico: &[u8]) -> Vec<u8> {
++    fn entry(out: &mut Vec<u8>, kind: u16, id: u16, data: &[u8]) {
++        out.extend((data.len() as u32).to_le_bytes());
++        out.extend(32u32.to_le_bytes());
++        for value in [0xffff, kind, 0xffff, id] {
++            out.extend(value.to_le_bytes());
++        }
++        out.extend(0u32.to_le_bytes());
++        out.extend(if kind == 0 { 0u16 } else { 0x1030u16 }.to_le_bytes());
++        out.extend(0u16.to_le_bytes());
++        out.extend([0; 8]);
++        out.extend(data);
++        out.resize(out.len().next_multiple_of(4), 0);
++    }
++
++    assert_eq!(&ico[..4], &[0, 0, 1, 0]);
++    let count = u16::from_le_bytes(ico[4..6].try_into().unwrap());
++    let mut directory = ico[..6].to_vec();
++    let mut out = Vec::with_capacity(ico.len() + 512);
++    entry(&mut out, 0, 0, &[]);
++    for (index, image) in ico[6..6 + 16 * usize::from(count)].chunks_exact(16).enumerate() {
++        let length = u32::from_le_bytes(image[8..12].try_into().unwrap()) as usize;
++        let offset = u32::from_le_bytes(image[12..16].try_into().unwrap()) as usize;
++        let id = (index + 1) as u16;
++        entry(&mut out, 3, id, &ico[offset..offset + length]);
++        directory.extend_from_slice(&image[..12]);
++        directory.extend(id.to_le_bytes());
++    }
++    entry(&mut out, 14, 1, &directory);
++    out
++}
+diff --git a/apps/jaxe/src/lx_amd.ico b/apps/jaxe/src/lx_amd.ico
+new file mode 100644
+index 0000000000000000000000000000000000000000..e610d1306ac745f6e8c500b5ad8a65c40f022225
+GIT binary patch
+literal 57802
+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
+zT{r3U@>Eb2r+=lY0PYe~009)OWqo}eNv%0DG+c5479li&Y9X{4jLptURZ3O`3Rfix
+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
+Qs7vSRbrL@P-(zn62PB4tegFUf
+
+literal 0
+HcmV?d00001
+
 diff --git a/apps/jaxe/src/run.rs b/apps/jaxe/src/run.rs
 index 7857fbc3eb5d4370779cb80bee11a4f14f4a9532..64245befedb78fea7346dabd3618288b881cefb4 100644
 --- a/apps/jaxe/src/run.rs
@@ -164,6 +1344,152 @@ index 0000000000000000000000000000000000000000..5db6090f5eb1c6d7899f2026e9f55db3
 +pub(crate) fn driving() -> bool {
 +    DRIVING.load(Ordering::Relaxed)
 +}
+diff --git a/crates/jaxe-gpu/src/descriptor/host.rs b/crates/jaxe-gpu/src/descriptor/host.rs
+index 7e45db5101aa4d11c928c8fe300f50afa27d9408..bf8f2a53f673d128b9b4babd487a9f27dd4ea1ec 100644
+--- a/crates/jaxe-gpu/src/descriptor/host.rs
++++ b/crates/jaxe-gpu/src/descriptor/host.rs
+@@ -697,11 +697,16 @@ fn neutral() -> Option<&'static ID3D12Resource> {
+ fn neutral_for(view: &View, at: D3D12_CPU_DESCRIPTOR_HANDLE) -> Option<ID3D12Resource> {
+     const TEXTURE2D: u32 = 4;
+     const TEXTURE2D_ARRAY: u32 = 5;
+-    let dimension = match view {
+-        View::Shader(_, Some(desc)) => desc[1],
+-        View::Placed(false, resource, desc) if resource[0] != 1 => desc[1],
+-        _ => 0,
++    let (dimension, format) = match view {
++        View::Shader(_, Some(desc)) => (desc[1], desc[0]),
++        View::Placed(false, resource, desc) if resource[0] != 1 => (desc[1], desc[0]),
++        _ => (0, 0),
+     };
++    // The gray texture is UNORM; an integer or stencil load cannot read it.
++    if integer_texture_format(crate::resource::pc_format(format)) {
++        null_for(view, at);
++        return None;
++    }
+     let desc = match dimension {
+         TEXTURE2D => D3D12_SHADER_RESOURCE_VIEW_DESC {
+             Format: DXGI_FORMAT_R8G8B8A8_UNORM,
+@@ -733,6 +738,10 @@ fn neutral_for(view: &View, at: D3D12_CPU_DESCRIPTOR_HANDLE) -> Option<ID3D12Res
+     Some(texture.clone())
+ }
+ 
++fn integer_texture_format(format: u32) -> bool {
++    matches!(format, 3 | 4 | 7 | 8 | 12 | 14 | 17 | 18 | 22 | 25 | 30 | 32 | 36 | 38 | 42 | 43 | 47 | 50 | 52 | 57 | 59 | 62 | 64)
++}
++
+ static FLIPS: Mutex<Vec<Flip>> = Mutex::new(Vec::new());
+ 
+ /// Texture slots whose `ahead` copy-queue upload failed or returned empty/incomplete:
+@@ -6126,7 +6135,7 @@ enum Kin {
+     /// One of the same format and shape in another size: the same texture
+     /// with more or fewer levels, as a title streams it.
+     Sized,
+-    /// A view of the same dimension, of another texture.
++    /// Another texture with the same view format, dimension and component mapping.
+     Other,
+     /// A view no shader that reads the one can read.
+     None,
+@@ -6146,11 +6155,18 @@ impl Kin {
+ 
+ /// [`Kin`] of the view `old`, which a slot shows, and `new`.
+ fn kin(old: &View, new: &View) -> Kin {
+-    if same_placed_texture(old, new) {
+-        return Kin::Same;
+-    }
++    const TARGET: u32 = 0x3;
++    let matching = |from: &[u32], to: &[u32]| {
++        crate::resource::pc_format(from[0]) == crate::resource::pc_format(to[0]) && from[1..3] == to[1..3]
++    };
+     if let (View::Placed(false, a, from), View::Placed(false, b, to)) = (old, new) {
+-        if a[0] == 1 || b[0] == 1 || from[1] != to[1] {
++        if a[0] == 1 || b[0] == 1 || !matching(from, to) {
++            return Kin::None;
++        }
++        if same_placed_texture(old, new) {
++            return Kin::Same;
++        }
++        if (a[12] | b[12]) & TARGET != 0 {
+             return Kin::None;
+         }
+         // (Width, 64 bits, height, depth and levels, format: words 4 to 8.)
+@@ -6158,20 +6174,26 @@ fn kin(old: &View, new: &View) -> Kin {
+             return Kin::Moved;
+         }
+         let (wide, high) = ([a[4], b[4]].map(u64::from), [a[6], b[6]].map(u64::from));
+-        return if from[0] == to[0] && a[0] == b[0] && wide[0] * high[1] == wide[1] * high[0] {
++        return if a[0] == b[0] && wide[0] * high[1] == wide[1] * high[0] {
+             Kin::Sized
+         } else {
+             Kin::Other
+         };
+     }
+-    let dimension = |view: &View| match view {
+-        View::Placed(false, resource, desc) if resource[0] != 1 => desc[1],
+-        View::Shader(r, Some(desc)) if crate::resource::buffer_bytes(*r as crate::object::This).is_none() => desc[1],
+-        _ => 0,
++    let sampled = |view: &View| -> Option<[u32; 3]> {
++        match view {
++            View::Placed(false, resource, desc) if resource[0] != 1 && resource[12] & TARGET == 0 => {
++                Some([desc[0], desc[1], desc[2]])
++            }
++            View::Shader(r, Some(desc)) => {
++                let (_, texture) = crate::resource::texture_memory(*r as crate::object::This)?;
++                (!texture.render_target()).then(|| [desc[0], desc[1], desc[2]])
++            }
++            _ => None,
++        }
+     };
+-    match (dimension(old), dimension(new)) {
+-        (0, _) | (_, 0) => Kin::None,
+-        (a, b) if a == b => Kin::Other,
++    match (sampled(old), sampled(new)) {
++        (Some(from), Some(to)) if from[1] != 0 && matching(&from, &to) => Kin::Other,
+         _ => Kin::None,
+     }
+ }
+@@ -6179,8 +6201,8 @@ fn kin(old: &View, new: &View) -> Kin {
+ /// Whether a slot that is written with a view of another texture goes on
+ /// showing the one it shows until the new one is made and its upload has run
+ /// (`JAXE_KEEP_SHOWN`): 0: never, it reads as zeros, then as the neutral
+-/// texture; 1: one of the same kind in another place or size; 2: any of the
+-/// same dimension.
++/// texture; 1: one of the same kind in another place or size; 2: another
++/// texture with a matching shader view that is not a render target.
+ fn keep_shown() -> u8 {
+     #[cfg(feature = "diagnostics")]
+     if let Some(on) = crate::ab::pick("JAXE_KEEP_SHOWN") {
+@@ -6990,7 +7012,13 @@ mod tests {
+         assert_eq!(kin(&old, &view(texture, 98, 4, 0x2000_0000)), Kin::Moved);
+         assert_eq!(kin(&old, &view(twice, 98, 4, 0x2000_0000)), Kin::Sized);
+         assert_eq!(kin(&old, &view(square, 98, 4, 0x2000_0000)), Kin::Other);
+-        assert_eq!(kin(&old, &view(twice, 83, 4, 0x2000_0000)), Kin::Other);
++        assert_eq!(kin(&old, &view(twice, 83, 4, 0x2000_0000)), Kin::None);
++        let View::Placed(false, res, mut swizzled) = old.clone() else { unreachable!() };
++        swizzled[2] = 0x1688;
++        assert_eq!(kin(&old, &View::Placed(false, res, swizzled)), Kin::None);
++        let mut target = square;
++        target[12] = 1;
++        assert_eq!(kin(&old, &view(target, 98, 4, 0x2000_0000)), Kin::None);
+         assert_eq!(kin(&old, &view(texture, 98, 9, 0x2000_0000)), Kin::None);
+         assert_eq!(kin(&old, &view(buffer, 98, 1, 0x2000_0000)), Kin::None);
+         for (kin, kept) in [(Kin::Same, [true; 3]), (Kin::Moved, [false, true, true]), (Kin::Sized, [false, true, true]), (Kin::Other, [false, false, true]), (Kin::None, [false; 3])] {
+@@ -6998,6 +7026,16 @@ mod tests {
+         }
+     }
+ 
++    #[test]
++    fn typed_integer_textures_cannot_use_the_unorm_placeholder() {
++        for format in [3, 22, 25, 42, 43, 47, 62, 64] {
++            assert!(integer_texture_format(format));
++        }
++        for format in [2, 10, 26, 28, 29, 31, 46, 61, 71, 83, 95, 98] {
++            assert!(!integer_texture_format(format));
++        }
++    }
++
+     /// A constant buffer view larger than the host takes is cut to what it
+     /// takes: the device, which such a view removes, stays.
+     #[test]
 diff --git a/crates/jaxe-gpu/src/draw.rs b/crates/jaxe-gpu/src/draw.rs
 index fdf9ec190cc6517c9478334c0aff8239fcaff088..b336b3c8538ba03824ba2de3c033520cc4fd2acb 100644
 --- a/crates/jaxe-gpu/src/draw.rs
@@ -293,7 +1619,7 @@ index 0000000000000000000000000000000000000000..e4dc56aa962f5c81dc9f28a988ca3990
 +    }
 +}
 diff --git a/crates/jaxe-gpu/src/host.rs b/crates/jaxe-gpu/src/host.rs
-index 95ee35ca8cf7284c93ded26c5a45a8a7f421f2fc..9cf4671615cf6b39d0ea7383da705a0bd910f3f8 100644
+index 95ee35ca8cf7284c93ded26c5a45a8a7f421f2fc..9d5e99c5a8f425d1ef813f33e0059e25044ed04a 100644
 --- a/crates/jaxe-gpu/src/host.rs
 +++ b/crates/jaxe-gpu/src/host.rs
 @@ -655,6 +655,14 @@ pub(crate) fn resident(device: &ID3D12Device, object: &impl Interface) -> window
@@ -311,8 +1637,22 @@ index 95ee35ca8cf7284c93ded26c5a45a8a7f421f2fc..9cf4671615cf6b39d0ea7383da705a0b
      RESIDENT[0].fetch_add(1, Ordering::Relaxed);
      RESIDENT[1].fetch_add(us, Ordering::Relaxed);
      RESIDENT[2].fetch_max(us, Ordering::Relaxed);
+@@ -12727,10 +12735,13 @@ fn make_window(width: u32, height: u32) -> windows::core::Result<HWND> {
+     // SAFETY: registers our class once and creates a window of it.
+     unsafe {
+         let instance = GetModuleHandleW(None)?;
++        let icon = LoadIconW(Some(instance.into()), PCWSTR(1usize as *const u16)).unwrap_or_default();
+         let class = WNDCLASSEXW {
+             cbSize: size_of::<WNDCLASSEXW>() as u32,
+             lpfnWndProc: Some(window_proc),
+             hInstance: instance.into(),
++            hIcon: icon,
++            hIconSm: icon,
+             lpszClassName: CLASS,
+             hCursor: LoadCursorW(None, IDC_ARROW)?,
+             ..Default::default()
 diff --git a/crates/jaxe-gpu/src/host/panel.rs b/crates/jaxe-gpu/src/host/panel.rs
-index 603b433245a9edd68e9d454bc871113c9f467c0c..8a28e7677afe3e41b7b555d0c337d36fc9d6693d 100644
+index 603b433245a9edd68e9d454bc871113c9f467c0c..f42f7871747827915e453f1a81e1e91932785036 100644
 --- a/crates/jaxe-gpu/src/host/panel.rs
 +++ b/crates/jaxe-gpu/src/host/panel.rs
 @@ -18,6 +18,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindow
@@ -389,7 +1729,65 @@ index 603b433245a9edd68e9d454bc871113c9f467c0c..8a28e7677afe3e41b7b555d0c337d36f
              x += step;
          }
          x
-@@ -920,6 +951,7 @@ pub(super) struct Panel {
+@@ -787,12 +818,12 @@ struct Buffers {
+ unsafe impl Send for Buffers {}
+ 
+ impl Buffers {
+-    fn new(host: &Host, format: DXGI_FORMAT, scale: u32, logical_w: u32, logical_h: u32) -> Option<Buffers> {
++    fn new(host: &Host, format: DXGI_FORMAT, scale: u32, (logical_w, logical_h): (u32, u32), upload_count: usize) -> Option<Buffers> {
+         let width = logical_w * scale;
+         let height = logical_h * scale;
+         let pitch = (width * bpp(format)? as u32).next_multiple_of(256);
+         let bytes = u64::from(pitch) * u64::from(height);
+-        let uploads = (0..UPLOADS).map(|_| host.upload_buffer(bytes)).collect::<Option<Vec<_>>>()?;
++        let uploads = (0..upload_count).map(|_| host.upload_buffer(bytes)).collect::<Option<Vec<_>>>()?;
+         let heap = D3D12_HEAP_PROPERTIES {
+             Type: D3D12_HEAP_TYPE_DEFAULT,
+             ..Default::default()
+@@ -830,7 +861,7 @@ impl Buffers {
+ 
+     fn write_canvas(&mut self, canvas: &Canvas) {
+         let picture = canvas.pack(self.scale, self.format, self.pitch as usize);
+-        self.turn = (self.turn + 1) % UPLOADS;
++        self.turn = (self.turn + 1) % self.uploads.len();
+         // SAFETY: a mapped upload buffer of the picture's size, which the card read a second or more ago.
+         unsafe { std::ptr::copy_nonoverlapping(picture.as_ptr(), self.uploads[self.turn].1, picture.len()) };
+         self.fresh = true;
+@@ -842,6 +873,19 @@ impl Buffers {
+         back: &ID3D12Resource,
+         (screen_w, screen_h): (u32, u32),
+         (dst_x, dst_y): (u32, u32),
++    ) {
++        let width = self.width.min(screen_w.saturating_sub(dst_x));
++        let height = self.height.min(screen_h.saturating_sub(dst_y));
++        self.copy_rows_to(list, back, (dst_x, dst_y), width, 0..height);
++    }
++
++    fn copy_rows_to(
++        &mut self,
++        list: &ID3D12GraphicsCommandList,
++        back: &ID3D12Resource,
++        (dst_x, dst_y): (u32, u32),
++        width: u32,
++        rows: std::ops::Range<u32>,
+     ) {
+         // SAFETY: an open list and live resources; the box lies within both.
+         unsafe {
+@@ -884,10 +928,10 @@ impl Buffers {
+             };
+             let part = D3D12_BOX {
+                 left: 0,
+-                top: 0,
++                top: rows.start,
+                 front: 0,
+-                right: self.width.min(screen_w.saturating_sub(dst_x)),
+-                bottom: self.height.min(screen_h.saturating_sub(dst_y)),
++                right: width,
++                bottom: rows.end,
+                 back: 1,
+             };
+             list.CopyTextureRegion(&to, dst_x, dst_y, 0, &from, Some(&part));
+@@ -920,6 +964,7 @@ pub(super) struct Panel {
      compile_changed: bool,
      banner: Option<Buffers>,
      banner_failed: bool,
@@ -397,7 +1795,7 @@ index 603b433245a9edd68e9d454bc871113c9f467c0c..8a28e7677afe3e41b7b555d0c337d36f
  }
  
  impl Panel {
-@@ -947,15 +979,18 @@ impl Panel {
+@@ -947,15 +992,18 @@ impl Panel {
              compile_changed: false,
              banner: None,
              banner_failed: false,
@@ -417,7 +1815,7 @@ index 603b433245a9edd68e9d454bc871113c9f467c0c..8a28e7677afe3e41b7b555d0c337d36f
          let now = Instant::now();
          let making = crate::pipeline::making();
          if making > 0 {
-@@ -1101,7 +1136,8 @@ impl Panel {
+@@ -1101,7 +1149,8 @@ impl Panel {
          self.last_size = (width, height);
          let draw_hud = shown().load(Ordering::Relaxed) && !self.failed && self.snap.is_some();
          let draw_banner = self.compile_making > 0 && !self.banner_failed;
@@ -427,7 +1825,25 @@ index 603b433245a9edd68e9d454bc871113c9f467c0c..8a28e7677afe3e41b7b555d0c337d36f
              return;
          }
          let began = Instant::now();
-@@ -1147,6 +1183,10 @@ impl Panel {
+@@ -1115,7 +1164,7 @@ impl Panel {
+             if self.buffers.as_ref().is_none_or(|b| (b.format, b.scale) != (format, scale)) {
+                 // (What the card may still read stays: a picture's size changes once or twice in a run.)
+                 std::mem::forget(self.buffers.take());
+-                self.buffers = Buffers::new(host, format, scale, BASE_W, BASE_H);
++                self.buffers = Buffers::new(host, format, scale, (BASE_W, BASE_H), UPLOADS);
+                 self.failed = self.buffers.is_none();
+                 self.changed = true;
+             }
+@@ -1133,7 +1182,7 @@ impl Panel {
+         if draw_banner {
+             if self.banner.as_ref().is_none_or(|b| (b.format, b.scale) != (format, scale)) {
+                 std::mem::forget(self.banner.take());
+-                self.banner = Buffers::new(host, format, scale, BANNER_W, BANNER_H);
++                self.banner = Buffers::new(host, format, scale, (BANNER_W, BANNER_H), UPLOADS);
+                 self.banner_failed = self.banner.is_none();
+                 self.compile_changed = true;
+             }
+@@ -1147,6 +1196,10 @@ impl Panel {
              }
          }
  
@@ -440,23 +1856,23 @@ index 603b433245a9edd68e9d454bc871113c9f467c0c..8a28e7677afe3e41b7b555d0c337d36f
  }
 diff --git a/crates/jaxe-gpu/src/host/panel/control_overlay.rs b/crates/jaxe-gpu/src/host/panel/control_overlay.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..21dbb490e1df1b5b34af0207f3ddd3ec813698ca
+index 0000000000000000000000000000000000000000..23b6fb61e45573f4ad65b328e514630217a2dfa5
 --- /dev/null
 +++ b/crates/jaxe-gpu/src/host/panel/control_overlay.rs
-@@ -0,0 +1,230 @@
+@@ -0,0 +1,198 @@
 +// SPDX-License-Identifier: GPL-3.0-or-later
 +// Face button artwork from ProjectLeonida/mandy, tools/ps_prompt_glyphs.py
 +// (371d8556f93c83775eb1dc627af4539e9dbec27b), rasterized for this overlay.
 +
 +use std::sync::atomic::AtomicBool;
 +
-+use windows::Win32::Graphics::Direct3D12::*;
++use windows::Win32::Graphics::Direct3D12::ID3D12Resource;
 +use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT;
 +use windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_F4;
 +
 +use crate::control_hud::{self, Hint, PadIcon};
 +
-+use super::{BAR_BG, BG, Canvas, Host, HostList, MUTED, WHITE, YELLOW, bpp, pressed, scale};
++use super::{BAR_BG, BG, Buffers, Canvas, Host, HostList, MUTED, WHITE, YELLOW, pressed, scale};
 +
 +const COLS: u32 = 4;
 +const COL_W: u32 = 152;
@@ -468,13 +1884,16 @@ index 0000000000000000000000000000000000000000..21dbb490e1df1b5b34af0207f3ddd3ec
 +    enabled: bool,
 +    shown: bool,
 +    f4_down: AtomicBool,
-+    atlas: Option<Atlas>,
++    atlas: Option<Buffers>,
 +    attempted: Option<(DXGI_FORMAT, u32)>,
 +}
 +
 +impl Overlay {
 +    pub(super) fn new() -> Self {
 +        let enabled = crate::switch::on("JAXE_CONTROL_HINTS");
++        if enabled {
++            tracing::info!(target: "lx_amd::control_hud", "control HUD enabled");
++        }
 +        Self { enabled, shown: enabled, f4_down: AtomicBool::new(false), atlas: None, attempted: None }
 +    }
 +
@@ -502,57 +1921,22 @@ index 0000000000000000000000000000000000000000..21dbb490e1df1b5b34af0207f3ddd3ec
 +        let Some(pos) = origin(screen, scale, perf) else { return };
 +        if self.attempted != Some((format, scale)) {
 +            self.attempted = Some((format, scale));
-+            self.atlas = Atlas::new(host, format, scale, bindings);
++            self.atlas = Buffers::new(host, format, scale, (WIDTH, 2 * HEIGHT), 1);
++            if let Some(atlas) = &mut self.atlas {
++                atlas.write_canvas(&paint(bindings));
++                tracing::info!(target: "lx_amd::control_hud", width = screen.0, height = screen.1, "control HUD prepared");
++            } else {
++                tracing::warn!(target: "lx_amd::control_hud", format = format.0, "control HUD buffer unavailable");
++            }
 +        }
-+        if let Some(atlas) = &self.atlas {
-+            atlas.copy(list, back, pos, control_hud::driving());
-+        }
-+    }
-+}
-+
-+// Both layouts are uploaded once. Switching contexts selects rows from this
-+// immutable buffer rather than repainting text or allocating during gameplay.
-+struct Atlas {
-+    buffer: ID3D12Resource,
-+    footprint: D3D12_PLACED_SUBRESOURCE_FOOTPRINT,
-+}
-+
-+impl Atlas {
-+    fn new(host: &Host, format: DXGI_FORMAT, scale: u32, bindings: &[&[Hint]; 2]) -> Option<Self> {
-+        let width = WIDTH * scale;
-+        let height = 2 * HEIGHT * scale;
-+        let pitch = (width * bpp(format)? as u32).next_multiple_of(256);
-+        let image = paint(bindings).pack(scale, format, pitch as usize);
-+        let (buffer, dst) = host.upload_buffer(image.len() as u64)?;
-+        // SAFETY: The upload has the exact size of the packed atlas and is
-+        // only written here, before any GPU command refers to it.
-+        unsafe { std::ptr::copy_nonoverlapping(image.as_ptr(), dst, image.len()) };
-+        let footprint = D3D12_PLACED_SUBRESOURCE_FOOTPRINT {
-+            Offset: 0,
-+            Footprint: D3D12_SUBRESOURCE_FOOTPRINT { Format: format, Width: width, Height: height, Depth: 1, RowPitch: pitch },
-+        };
-+        Some(Self { buffer, footprint })
-+    }
-+
-+    fn copy(&self, list: &HostList, back: &ID3D12Resource, (x, y): (u32, u32), driving: bool) {
-+        let height = self.footprint.Footprint.Height / 2;
-+        let top = if driving { height } else { 0 };
-+        let part = D3D12_BOX { left: 0, top, front: 0, right: self.footprint.Footprint.Width, bottom: top + height, back: 1 };
-+        list.keep(&self.buffer);
-+        // SAFETY: the upload buffer is in GENERIC_READ (including COPY_SOURCE).
-+        // The caller's back buffer is in COPY_DEST, and origin checked its bounds.
-+        unsafe {
-+            let from = D3D12_TEXTURE_COPY_LOCATION {
-+                pResource: std::mem::transmute_copy(&self.buffer),
-+                Type: D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,
-+                Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 { PlacedFootprint: self.footprint },
-+            };
-+            let to = D3D12_TEXTURE_COPY_LOCATION {
-+                pResource: std::mem::transmute_copy(back),
-+                Type: D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
-+                Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 { SubresourceIndex: 0 },
-+            };
-+            list.list.CopyTextureRegion(&to, x, y, 0, &from, Some(&part));
++        if let Some(atlas) = &mut self.atlas {
++            let height = atlas.height / 2;
++            let first_row = if control_hud::driving() { height } else { 0 };
++            list.keep(&atlas.card);
++            if atlas.fresh {
++                list.keep(&atlas.uploads[atlas.turn].0);
++            }
++            atlas.copy_rows_to(&list.list, back, pos, atlas.width, first_row..first_row + height);
 +        }
 +    }
 +}
@@ -873,7 +2257,7 @@ index dd0d3b11069fed79e40a26714a3cb666907b10c0..d6be1d25fffade592ebef8e218d19418
      fn pipelines_known_to_take_long_leave_workers_for_the_others() {
          let new = || Arc::new(Pending::new(Vec::new(), None));
 diff --git a/crates/jaxe-gpu/src/pool.rs b/crates/jaxe-gpu/src/pool.rs
-index c707ec2b53c8f1fbffbff7ea8ae3c509df312be4..6255e9e5163a2c70a0873dc1f9ff0c4ed2cfe05b 100644
+index c707ec2b53c8f1fbffbff7ea8ae3c509df312be4..22fb7af51f045977a8748405f1c5923d632ca8cf 100644
 --- a/crates/jaxe-gpu/src/pool.rs
 +++ b/crates/jaxe-gpu/src/pool.rs
 @@ -58,15 +58,42 @@ pub(crate) fn room(memory: Option<[u64; 4]>, host_pressure: bool) {
@@ -925,7 +2309,33 @@ index c707ec2b53c8f1fbffbff7ea8ae3c509df312be4..6255e9e5163a2c70a0873dc1f9ff0c4e
  }
  
  fn staging_spares(limit: usize, host_pressure: bool, critical_commit: bool) -> usize {
-@@ -405,6 +432,10 @@ impl<B: Clone> Pool<B> {
+@@ -272,7 +299,7 @@ impl<B: Clone> Pool<B> {
+     /// A piece of `len` bytes and the memory it lies in, and whether that
+     /// part was ever used before; `make` makes a block when none has room.
+     fn take(&mut self, len: u64, align: u64, now: u64, make: impl FnMut() -> Option<B>) -> Option<(Piece, B, bool)> {
+-        self.take_ripe(len, align, now, Ripe::ALL, make)
++        self.take_ripe(len, align, now, Ripe::ALL, |_| true, make)
+     }
+ 
+     /// The same from a block that is ripe, if one has room; `make` makes one
+@@ -283,6 +310,7 @@ impl<B: Clone> Pool<B> {
+         align: u64,
+         now: u64,
+         ripe: Ripe,
++        allow_spare: impl FnOnce(u64) -> bool,
+         mut make: impl FnMut() -> Option<B>,
+     ) -> Option<(Piece, B, bool)> {
+         // With blocks made ahead, what would be an allocation of its own (and
+@@ -347,7 +375,7 @@ impl<B: Clone> Pool<B> {
+                 }
+             }
+             let empty = self.blocks.iter().flatten().filter(|b| b.free.whole(self.block)).count();
+-            if empty < ripe.ahead
++            if empty < ripe.ahead && allow_spare(self.block)
+                 && let Some(memory) = self.grow(now, &mut make)
+             {
+                 self.add(memory, ripe.started);
+@@ -405,6 +433,10 @@ impl<B: Clone> Pool<B> {
      /// [`Pool::rested`] with at most `limit` empty blocks kept; `sweep`: the
      /// empty blocks are looked at even if no piece came back.
      fn reclaim(&mut self, now: u64, limit: usize, sweep: bool) {
@@ -936,7 +2346,7 @@ index c707ec2b53c8f1fbffbff7ea8ae3c509df312be4..6255e9e5163a2c70a0873dc1f9ff0c4e
          let mut any = false;
          while let Some(&(ready, piece)) = self.resting.front()
              && ready <= now
-@@ -425,8 +456,8 @@ impl<B: Clone> Pool<B> {
+@@ -425,8 +457,8 @@ impl<B: Clone> Pool<B> {
              for block in &mut self.blocks {
                  if block.as_ref().is_some_and(|b| b.free.whole(self.block)) {
                      spare += 1;
@@ -947,7 +2357,54 @@ index c707ec2b53c8f1fbffbff7ea8ae3c509df312be4..6255e9e5163a2c70a0873dc1f9ff0c4e
                      }
                  }
              }
-@@ -930,6 +961,34 @@ pub(crate) unsafe fn texture(
+@@ -869,7 +901,7 @@ pub(crate) unsafe fn texture(
+         pool.block = texture_block();
+     }
+     let block = pool.block;
+-    let (piece, heap, again) = pool.take_ripe(info.SizeInBytes, info.Alignment.max(1), now(), Ripe::now(), || {
++    let (piece, heap, again) = pool.take_ripe(info.SizeInBytes, info.Alignment.max(1), now(), Ripe::now(), spare_texture_room, || {
+         let desc = D3D12_HEAP_DESC {
+             SizeInBytes: block,
+             Properties: D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() },
+@@ -888,6 +920,9 @@ pub(crate) unsafe fn texture(
+             tracing::warn!(error = %e, "a block of texture memory is not resident");
+             return None;
+         }
++        if heap.is_some() {
++            TEXTURE_HEAP_GROWTH.fetch_add(block, Ordering::Relaxed);
++        }
+         heap
+     })?;
+     let mut made: Option<ID3D12Resource> = None;
+@@ -926,10 +961,62 @@ pub(crate) unsafe fn texture(
+     }
+ }
+ 
++static TEXTURE_HEAP_GROWTH: AtomicU64 = AtomicU64::new(0);
++
++/// Check spare heap creation against the local DXGI budget. The required
++/// allocation has already been served when the allocator reaches this check.
++fn spare_texture_room(bytes: u64) -> bool {
++    struct Sample {
++        at: u64,
++        room: u64,
++        grown: u64,
++    }
++    static LAST: Mutex<Option<Sample>> = Mutex::new(None);
++    let now = now();
++    let grown = TEXTURE_HEAP_GROWTH.load(Ordering::Relaxed);
++    let mut last = lock(&LAST);
++    if last.as_ref().is_none_or(|last| now.saturating_sub(last.at) >= 100) {
++        let room = crate::host::host().and_then(|host| host.video_memory())
++            .map_or(u64::MAX, |[budget, usage, ..]| budget.saturating_sub(usage));
++        *last = Some(Sample { at: now, room, grown });
++    }
++    last.as_ref().is_some_and(|last| {
++        grown.saturating_sub(last.grown).saturating_add(bytes) <= last.room
++    })
++}
++
+ #[cfg(test)]
  mod tests {
      use super::*;
  
@@ -982,8 +2439,135 @@ index c707ec2b53c8f1fbffbff7ea8ae3c509df312be4..6255e9e5163a2c70a0873dc1f9ff0c4e
      #[test]
      fn expiring_a_texture_does_not_remove_a_new_texture_at_the_same_address() {
          let mut recent = RecentTextures::default();
+@@ -986,7 +1073,7 @@ mod tests {
+             let now = tick * 100;
+             let size = (tick % 7 + 1) * 65536;
+             let ripe = Ripe { started: tick, finished: tick.saturating_sub(2), ahead: 2 };
+-            let (piece, _, _) = pool.take_ripe(size, 65536, now, ripe, || Some(1)).unwrap();
++            let (piece, _, _) = pool.take_ripe(size, 65536, now, ripe, |_| true, || Some(1)).unwrap();
+             held.push_back(piece);
+             if held.len() > 7 {
+                 pool.give(held.pop_front().unwrap(), now);
+@@ -1107,7 +1194,7 @@ mod tests {
+             Some(made.get())
+         };
+         let at = |started, finished| Ripe { started, finished, ahead: 2 };
+-        let take = |pool: &mut Pool<u64>, ripe| pool.take_ripe(BLOCK / 2, 65536, 0, ripe, make).unwrap().1;
++        let take = |pool: &mut Pool<u64>, ripe| pool.take_ripe(BLOCK / 2, 65536, 0, ripe, |_| true, make).unwrap().1;
+         // Nothing runs: at once, and two are made ahead, one a time.
+         assert_eq!(take(&mut pool, at(0, 0)), 1);
+         assert_eq!(made.get(), 2);
+@@ -1123,7 +1210,7 @@ mod tests {
+         assert_eq!(take(&mut pool, at(7, 4)), 4);
+         assert_eq!(take(&mut pool, at(7, 5)), 4);
+         // A whole block's worth too.
+-        assert_eq!(pool.take_ripe(BLOCK, 65536, 0, at(8, 7), make).unwrap().1, 5);
++        assert_eq!(pool.take_ripe(BLOCK, 65536, 0, at(8, 7), |_| true, make).unwrap().1, 5);
+         // Off: the first with room, whatever its age, none ahead.
+         let n = made.get();
+         assert_eq!(pool.take(BLOCK / 2, 65536, 0, make).unwrap().1, 6);
+diff --git a/crates/jaxe-gpu/src/resource.rs b/crates/jaxe-gpu/src/resource.rs
+index 64032e9d59c8272e0f556c20795064e15fc9bfda..c48538e886b6b3d2a5d1f672789755ef86f1fd7f 100644
+--- a/crates/jaxe-gpu/src/resource.rs
++++ b/crates/jaxe-gpu/src/resource.rs
+@@ -105,6 +105,11 @@ impl ResourceDesc {
+         [self.width as u32, self.height, self.format, u32::from(self.mip_levels)]
+     }
+ 
++    pub(crate) fn render_target(&self) -> bool {
++        // Color target and depth/stencil bindings both contain rendered data.
++        self.flags & 0x3 != 0
++    }
++
+     /// The texture of this one's levels from `base` on.
+     #[allow(clippy::wrong_self_convention)]
+     fn from_level(&self, base: u32) -> ResourceDesc {
+@@ -2875,8 +2880,11 @@ pub(crate) fn let_go_idle() {
+     let (mut went, mut bytes, mut first) = (0u64, 0u64, None);
+     let reclaim = placed_reclaim();
+     let mut reclaim_probe: Vec<(usize, usize)> = Vec::new();
++    let mut staging_to_release = Vec::new();
++    let mut copies_to_retire = Vec::new();
+     let began = std::time::Instant::now();
+     let all = textures();
++    let registry_wait = began.elapsed();
+     let full_len = all.len();
+     // With a limit, scan a bounded rolling window (`PRESSURE_SWEEP_WINDOW`),
+     // collecting idle candidates and sorting longest-idle first.
+@@ -2908,6 +2916,7 @@ pub(crate) fn let_go_idle() {
+     static FROM: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+     let part = if most != u64::MAX { 0 } else { sweep_part() };
+     let mut lock_checks = 0usize;
++    let mut busy = 0usize;
+     let mut stale_checks = 0usize;
+     let mut inspect = |at: usize| -> bool {
+         if bytes >= most || (most != u64::MAX && lock_checks >= PRESSURE_MAX_LOCK_CHECKS) {
+@@ -2947,7 +2956,14 @@ pub(crate) fn let_go_idle() {
+         }
+         lock_checks += 1;
+         let gone = {
+-            let mut made = r.host.made.lock().unwrap_or_else(|e| e.into_inner());
++            let mut made = match r.host.made.try_lock() {
++                Ok(made) => made,
++                Err(std::sync::TryLockError::Poisoned(error)) => error.into_inner(),
++                Err(std::sync::TryLockError::WouldBlock) => {
++                    busy += 1;
++                    return true;
++                }
++            };
+             if made.is_none() {
+                 r.host.used.store(0, Relaxed);
+                 r.host.idle_since.store(crate::host::moment().max(1), Relaxed);
+@@ -2961,7 +2977,7 @@ pub(crate) fn let_go_idle() {
+                 if idle {
+                     // Under the lock: the next use must not find the staging
+                     // state of the texture let go (it says "uploaded").
+-                    crate::texture::unstage(at as This);
++                    staging_to_release.extend(crate::texture::take_staging(at as This));
+                     r.host.wanted.store(u32::MAX, Relaxed);
+                     r.host.used.store(0, Relaxed);
+                     r.host.idle_since.store(crate::host::moment().max(1), Relaxed);
+@@ -2984,7 +3000,7 @@ pub(crate) fn let_go_idle() {
+             if first.is_none() {
+                 first = Some(at);
+             }
+-            crate::host::retire(host);
++            copies_to_retire.push(host);
+         }
+         true
+     };
+@@ -3000,6 +3016,11 @@ pub(crate) fn let_go_idle() {
+         FROM.store(from, Relaxed);
+     }
+     drop(all);
++    let registry_done = began.elapsed();
++    drop(staging_to_release);
++    for copy in copies_to_retire {
++        crate::host::retire(copy);
++    }
+     let retired_placed = if reclaim {
+         reclaim_dead_placed(reclaim_probe)
+     } else {
+@@ -3024,6 +3045,17 @@ pub(crate) fn let_go_idle() {
+     SWEPT_US[0].fetch_add(1, Relaxed);
+     SWEPT_US[1].fetch_add(elapsed_us, Relaxed);
+     SWEPT_US[2].fetch_max(elapsed_us, Relaxed);
++    if elapsed_us >= 33_000 {
++        tracing::info!(
++            total_ms = elapsed_us as f64 / 1000.0,
++            registry_wait_ms = registry_wait.as_secs_f64() * 1000.0,
++            registry_held_ms = (registry_done - registry_wait).as_secs_f64() * 1000.0,
++            busy,
++            copies = went,
++            mib = bytes >> 20,
++            "slow texture cleanup"
++        );
++    }
+     if went > 0 {
+         crate::host::trail(|| {
+             format!(
 diff --git a/crates/jaxe-gpu/src/texture.rs b/crates/jaxe-gpu/src/texture.rs
-index cec694ac9f46f92826e0c0cdb3367ef996966d6a..d6aa1fd5d489c0135e32d5f85f3676b51295e289 100644
+index cec694ac9f46f92826e0c0cdb3367ef996966d6a..f662a57b14b3ae41951e3fd393fe55e59496ef0c 100644
 --- a/crates/jaxe-gpu/src/texture.rs
 +++ b/crates/jaxe-gpu/src/texture.rs
 @@ -99,14 +99,33 @@ struct Last {
@@ -1092,7 +2676,24 @@ index cec694ac9f46f92826e0c0cdb3367ef996966d6a..d6aa1fd5d489c0135e32d5f85f3676b5
          UNLOCKED[2].fetch_add(1, Relaxed);
          if got < there.max(self.expected.load(Relaxed)) {
              UNLOCKED[3].fetch_add(1, Relaxed);
-@@ -1780,19 +1807,24 @@ fn mapped_by_views() -> bool {
+@@ -1644,10 +1671,13 @@ fn detile_parts(
+ /// upload from it hold it until they have run); the next upload makes one
+ /// anew.
+ pub(crate) fn unstage(resource: This) {
++    drop(take_staging(resource));
++}
++
++/// Unlinks the staging buffer without releasing its resources under the registry lock.
++pub(crate) fn take_staging(resource: This) -> Option<Arc<Staging>> {
+     let mut map = STAGING.lock().unwrap_or_else(|e| e.into_inner());
+-    if let Some(map) = map.as_mut() {
+-        map.remove(&(resource as usize));
+-    }
++    map.as_mut()?.remove(&(resource as usize))
+ }
+ 
+ /// Where a staged title texture's memory is: address and bytes.
+@@ -1780,19 +1810,24 @@ fn mapped_by_views() -> bool {
  /// Whether `[at, at + len)` is committed memory (streamed textures may be
  /// unmapped until their pages arrive).
  pub(crate) fn committed(at: *const u8, len: usize) -> bool {
@@ -1121,7 +2722,7 @@ index cec694ac9f46f92826e0c0cdb3367ef996966d6a..d6aa1fd5d489c0135e32d5f85f3676b5
  }
  
  /// Whether the two questions above and below are put to `VirtualQuery`, as
-@@ -2202,7 +2234,7 @@ mod title_memory_tests {
+@@ -2202,7 +2237,7 @@ mod title_memory_tests {
  
  #[cfg(test)]
  mod detile_retry {
@@ -1130,7 +2731,7 @@ index cec694ac9f46f92826e0c0cdb3367ef996966d6a..d6aa1fd5d489c0135e32d5f85f3676b5
      use jaxe_formats::texture::{Desc, Dimension, Error, Layout, Swizzle};
  
      fn layout() -> Layout {
-@@ -2309,49 +2341,80 @@ mod detile_retry {
+@@ -2309,49 +2344,80 @@ mod detile_retry {
          let dirty = AtomicBool::new(true);
          assert!(!last.convert(None, || false));
          assert_eq!(last.asked, 0);
@@ -1223,7 +2824,7 @@ index cec694ac9f46f92826e0c0cdb3367ef996966d6a..d6aa1fd5d489c0135e32d5f85f3676b5
          let ring: [(AtomicBool, AtomicBool); 3] =
              std::array::from_fn(|_| (AtomicBool::new(false), AtomicBool::new(true)));
          let mut gpu_frame = [0u32; 3];
-@@ -2378,7 +2441,7 @@ mod prelude_upload_tests {
+@@ -2378,7 +2444,7 @@ mod prelude_upload_tests {
              if changed {
                  dirty.store(true, Release);
              }
@@ -1232,7 +2833,7 @@ index cec694ac9f46f92826e0c0cdb3367ef996966d6a..d6aa1fd5d489c0135e32d5f85f3676b5
                  gpu_frame[slot] = video_frame;
              }
              assert_eq!(
-@@ -2640,6 +2703,16 @@ mod allocation_costs {
+@@ -2640,6 +2706,16 @@ mod allocation_costs {
              assert!(super::committed(at as *const u8, 2 * BLOCK));
              assert!(super::committed((at + 1024) as *const u8, BLOCK));
              assert!(!super::committed(at as *const u8, 3 * BLOCK));
@@ -1262,20 +2863,445 @@ index 945f2c06d3cc5ac5444038261f64802f2ca712aa..877a137af345f63c51397f9c2f7a5946
              }).collect();
              if !failed.is_empty() {
                  finish(failed, false);
+diff --git a/crates/jaxe-hle/src/modules/dstorage.rs b/crates/jaxe-hle/src/modules/dstorage.rs
+index e3bb8025c8405bbc479a576ae7d6fb5364ba4998..a9d28821c07ce35a10218992534d187951ccfabc 100644
+--- a/crates/jaxe-hle/src/modules/dstorage.rs
++++ b/crates/jaxe-hle/src/modules/dstorage.rs
+@@ -34,6 +34,8 @@ use super::xasync::{E_INVALIDARG, E_NOTIMPL, E_PENDING};
+ use super::xgameruntime::{Guid, HRESULT, Methods, Object, S_OK, add_ref, missing, put};
+ use crate::{HleModule, hle_export};
+ 
++mod control_glyphs;
++
+ /// The factory interface the title asks for.
+ const FACTORY: Guid = Guid::new(
+     0x6295_9d11,
+@@ -149,7 +151,10 @@ extern "system" fn open_file(_: Factory, path: *const u16, iid: *const Guid, out
+     // SAFETY: a handle we just opened and nobody else owns.
+     let file = unsafe { std::fs::File::from_raw_handle(handle) };
+     let files = Files::new(file, Io::chosen());
+-    let file = Instance::create(Object::new("dstorage file", &FILE_VTABLE), File { files });
++    let file = Instance::create(
++        Object::new("dstorage file", &FILE_VTABLE),
++        File { files, glyph_archive: control_glyphs::is_archive(&name) },
++    );
+     if stream_log::on() {
+         stream_log::line(format_args!("F\t{:x}\t{kept}", file as usize));
+     }
+@@ -279,6 +284,7 @@ static FACTORY_VTABLE: Methods<16> = Methods([
+ 
+ struct File {
+     files: Files,
++    glyph_archive: bool,
+ }
+ 
+ /// How files are read (`JAXE_DSTORAGE_IO`).
+@@ -1425,7 +1431,17 @@ fn execute(request: &Request) -> Result<(), HRESULT> {
+         Some(tables) => bcpack::decode(bc, &source, out, tables)
+             .map(|()| out.len())
+             .map_err(|e| fail(INVALID_DATA, &e.to_string())),
+-        None => inflate(&source, out).map_err(|hr| fail(hr, "zlib")),
++        None => {
++            let count = inflate(&source, out).map_err(|hr| fail(hr, "zlib"))?;
++            if options & MEMORY_SOURCE == 0 && control_glyphs::is_request(request.offset, count) {
++                // SAFETY: this request kept a reference to its file object.
++                let file = unsafe { &*request.source.cast::<Instance<File>>() };
++                if file.state.glyph_archive {
++                    control_glyphs::replace(&mut out[..count]);
++                }
++            }
++            Ok(count)
++        }
+     })?;
+     tracing::trace!(
+         options = format_args!("{options:#x}"),
+diff --git a/crates/jaxe-hle/src/modules/dstorage/control_glyphs.rs b/crates/jaxe-hle/src/modules/dstorage/control_glyphs.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..d5b5619c6792b02c0518dcb57b556a9a9b200142
+--- /dev/null
++++ b/crates/jaxe-hle/src/modules/dstorage/control_glyphs.rs
+@@ -0,0 +1,84 @@
++//! Optional replacement of the native controller glyph movie with original art.
++//! Request identity from ProjectLeonida/mandy, `docs/prompt_glyphs.md`.
++
++use std::io::Read;
++use std::sync::{Once, OnceLock};
++
++use crate::modules::gameinput::prompt_input;
++mod live;
++
++const GLYPH_OFFSET: u64 = 0x117d_7000;
++const GLYPH_SIZE: usize = 28_148;
++const EXPORT: &[u8] = b"platform_xbsx.input_icons.Main_Button_";
++
++pub(super) fn is_archive(path: &str) -> bool {
++    path.rsplit(['\\', '/']).next().is_some_and(|name| name.eq_ignore_ascii_case("data.rpf"))
++}
++
++pub(super) fn is_request(offset: u64, size: usize) -> bool {
++    offset == GLYPH_OFFSET && size == GLYPH_SIZE
++}
++
++fn valid(movie: &[u8]) -> bool {
++    movie.len() == GLYPH_SIZE
++        && movie.starts_with(b"GFX*")
++        && movie[4..8] == (GLYPH_SIZE as u32).to_le_bytes()
++        && movie.windows(EXPORT.len()).any(|bytes| bytes == EXPORT)
++}
++
++fn replacement() -> Option<Vec<u8>> {
++    let path = std::env::var_os("JAXE_CONTROL_GLYPHS_FILE")?;
++    let mut movie = Vec::with_capacity(GLYPH_SIZE);
++    let loaded = std::fs::File::open(&path)
++        .and_then(|file| file.take(GLYPH_SIZE as u64 + 1).read_to_end(&mut movie));
++    if loaded.is_err() || !valid(&movie) {
++        tracing::warn!(path = %std::path::Path::new(&path).display(), "native control glyphs could not be loaded");
++        return None;
++    }
++    Some(movie)
++}
++
++pub(super) fn replace(destination: &mut [u8]) {
++    static MOVIE: OnceLock<Option<Vec<u8>>> = OnceLock::new();
++    static REPORTED: Once = Once::new();
++    if let Some(movie) = MOVIE.get_or_init(replacement)
++        && valid(destination)
++    {
++        if prompt_input::enabled() {
++            let family = prompt_input::active();
++            let Some(movie) = live::initial_movie(movie, family) else {
++                REPORTED.call_once(|| tracing::warn!("automatic control glyph library has no unique device slot"));
++                return;
++            };
++            destination.copy_from_slice(&movie);
++            REPORTED.call_once(|| {
++                tracing::info!(?family, "native automatic control glyphs delivered");
++                live::start(family);
++            });
++            return;
++        }
++        destination.copy_from_slice(movie);
++        REPORTED.call_once(|| tracing::info!("native control glyphs delivered"));
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn replacement_checks_the_archive_request_and_movie_identity() {
++        assert!(is_archive(r"G:\assets\DATA.RPF"));
++        assert!(!is_archive(r"G:\data.rpf\other.rpf"));
++        assert!(is_request(GLYPH_OFFSET, GLYPH_SIZE));
++        assert!(!is_request(GLYPH_OFFSET + 1, GLYPH_SIZE));
++
++        let mut movie = vec![0; GLYPH_SIZE];
++        movie[..4].copy_from_slice(b"GFX*");
++        movie[4..8].copy_from_slice(&(GLYPH_SIZE as u32).to_le_bytes());
++        assert!(!valid(&movie));
++        movie[100..100 + EXPORT.len()].copy_from_slice(EXPORT);
++        assert!(valid(&movie));
++        assert!(!valid(&movie[..movie.len() - 1]));
++    }
++}
+diff --git a/crates/jaxe-hle/src/modules/dstorage/control_glyphs/live.rs b/crates/jaxe-hle/src/modules/dstorage/control_glyphs/live.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..09b91cbabd1159cdd4973aaefefa190dba0ae322
+--- /dev/null
++++ b/crates/jaxe-hle/src/modules/dstorage/control_glyphs/live.rs
+@@ -0,0 +1,276 @@
++//! Updates the live choice in our own Scaleform symbol library after it is loaded.
++//!
++//! The static-slot convention comes from the original Leonida live prompt work.
++//! Only the Number between two markers created by our movie is changed.
++
++use super::prompt_input::Family;
++
++const LOW: u64 = 0x4c45_4f4e_4944_4131;
++const HIGH: u64 = 0x4c45_4f4e_4944_4132;
++const INITIAL: u64 = 0x4c45_4f4e_4944_4146;
++
++fn value(family: Family) -> u64 {
++    f64::from(family as u8).to_bits()
++}
++
++pub(super) fn initial_movie(movie: &[u8], family: Family) -> Option<Vec<u8>> {
++    let needle = INITIAL.to_le_bytes();
++    let mut found = movie.windows(8).enumerate().filter(|(_, bytes)| *bytes == needle);
++    let (offset, _) = found.next()?;
++    if found.next().is_some() {
++        return None;
++    }
++    let mut movie = movie.to_vec();
++    movie[offset..offset + 8].copy_from_slice(&value(family).to_le_bytes());
++    Some(movie)
++}
++
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++struct Slot {
++    low: usize,
++    stride: usize,
++}
++
++const STRIDES: [usize; 4] = [8, 16, 24, 32];
++const MAX_SLOT: usize = 4 * 32 + 8;
++
++fn word(bytes: &[u8], at: usize) -> Option<u64> {
++    Some(u64::from_le_bytes(bytes.get(at..at + 8)?.try_into().ok()?))
++}
++
++fn valid_slots(bytes: &[u8], stride: usize) -> bool {
++    let counter = |index, minimum| {
++        word(bytes, index * stride).map(f64::from_bits).is_some_and(|n| {
++            (minimum..1e9).contains(&n) && n.fract() == 0.0
++        })
++    };
++    word(bytes, 0) == Some(LOW)
++        && word(bytes, stride).is_some_and(|v| [0.0f64, 1.0, 2.0].iter().any(|n| n.to_bits() == v))
++        && word(bytes, 2 * stride) == Some(HIGH)
++        && counter(3, 1.0)
++        && counter(4, 0.0)
++}
++
++fn find_slots(base: usize, bytes: &[u8], found: &mut Vec<Slot>) {
++    let padding = (8 - base % 8) % 8;
++    let Some(bytes) = bytes.get(padding..) else { return };
++    for (index, chunk) in bytes.chunks_exact(8).enumerate() {
++        if chunk != LOW.to_le_bytes() {
++            continue;
++        }
++        let offset = index * 8;
++        if let Some(stride) = STRIDES.into_iter().find(|&stride| valid_slots(&bytes[offset..], stride)) {
++            let slot = Slot { low: base + padding + offset, stride };
++            if !found.contains(&slot) {
++                found.push(slot);
++            }
++        }
++    }
++}
++
++#[cfg(windows)]
++mod windows_live {
++    use super::*;
++    use std::time::{Duration, Instant};
++    use windows_sys::Win32::System::Diagnostics::Debug::{ReadProcessMemory, WriteProcessMemory};
++    use windows_sys::Win32::System::Memory::{
++        MEM_COMMIT, MEM_MAPPED, MEM_PRIVATE, MEMORY_BASIC_INFORMATION, PAGE_READWRITE, VirtualQuery,
++    };
++    use windows_sys::Win32::System::ProcessStatus::{K32QueryWorkingSetEx, PSAPI_WORKING_SET_EX_INFORMATION};
++    use windows_sys::Win32::System::Threading::{
++        GetCurrentProcess, GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL,
++    };
++
++    fn read(at: usize, bytes: &mut [u8]) -> bool {
++        let mut count = 0;
++        // SAFETY: the OS reads only committed accessible pages of this process and fills our buffer.
++        let result = unsafe {
++            ReadProcessMemory(GetCurrentProcess(), at as *const _, bytes.as_mut_ptr().cast(), bytes.len(), &mut count)
++        };
++        result != 0 && count == bytes.len()
++    }
++
++    fn write(slot: Slot, requested: Family) -> bool {
++        let mut sample = [0; MAX_SLOT];
++        let span = 4 * slot.stride + 8;
++        if !read(slot.low, &mut sample[..span]) || !valid_slots(&sample[..span], slot.stride) {
++            return false;
++        }
++        let bytes = value(requested).to_le_bytes();
++        let mut count = 0;
++        // SAFETY: address is the eight-byte Number in our verified layout. The OS checks it again.
++        let result = unsafe {
++            WriteProcessMemory(GetCurrentProcess(), (slot.low + slot.stride) as *mut _, bytes.as_ptr().cast(), bytes.len(), &mut count)
++        };
++        result != 0 && count == bytes.len()
++    }
++
++    fn regions() -> Vec<(usize, usize)> {
++        let mut regions = Vec::new();
++        let mut at = 0x10000usize;
++        loop {
++            let mut info = MEMORY_BASIC_INFORMATION::default();
++            // SAFETY: VirtualQuery fills an initialized structure without dereferencing the queried address.
++            let got = unsafe { VirtualQuery(at as *const _, &mut info, size_of::<MEMORY_BASIC_INFORMATION>()) };
++            if got == 0 || info.RegionSize == 0 {
++                break;
++            }
++            let start = info.BaseAddress as usize;
++            if info.State == MEM_COMMIT && matches!(info.Type, MEM_PRIVATE | MEM_MAPPED) && info.Protect == PAGE_READWRITE {
++                regions.push((start, info.RegionSize));
++            }
++            let next = start.saturating_add(info.RegionSize);
++            if next <= at {
++                break;
++            }
++            at = next;
++        }
++        // Short writable regions first. Movie state tends to be in heap segments,
++        // so big data and texture buffers seldom need to be read.
++        regions.sort_unstable_by_key(|&(start, size)| (size > 16 << 20, start));
++        regions
++    }
++
++    fn scan() -> (Vec<Slot>, usize) {
++        const PAGE: usize = 4096;
++        const PAGES: usize = 256;
++        let mut scratch = vec![0u8; PAGE * PAGES];
++        let own = scratch.as_ptr() as usize..scratch.as_ptr() as usize + scratch.len();
++        let mut pages = [PSAPI_WORKING_SET_EX_INFORMATION::default(); PAGES];
++        let mut found = Vec::new();
++        let mut read_bytes = 0usize;
++        for (start, size) in regions() {
++            let end = start + size;
++            let mut at = start;
++            while at < end {
++                let count = ((end - at) / PAGE).min(PAGES);
++                if count == 0 {
++                    break;
++                }
++                let entries = &mut pages[..count];
++                for (index, entry) in entries.iter_mut().enumerate() {
++                    entry.VirtualAddress = (at + index * PAGE) as *mut _;
++                }
++                // SAFETY: the OS fills only the entries for the addresses in this process.
++                let queried = unsafe {
++                    K32QueryWorkingSetEx(GetCurrentProcess(), entries.as_mut_ptr().cast(), size_of_val(entries) as u32)
++                } != 0;
++                if queried {
++                    // Scaleform is reading the active class on every frame. Do not
++                    // bring cold game data or the texture heaps into physical RAM.
++                    let resident = |entry: &PSAPI_WORKING_SET_EX_INFORMATION| {
++                        let page = entry.VirtualAddress as usize;
++                        // SAFETY: K32QueryWorkingSetEx filled the flags for this address.
++                        (unsafe { entry.VirtualAttributes.Flags }) & 1 != 0
++                            && (page >= own.end || page + PAGE <= own.start)
++                    };
++                    let mut index = 0;
++                    while index < count {
++                        if !resident(&entries[index]) {
++                            index += 1;
++                            continue;
++                        }
++                        let first = index;
++                        while index < count && resident(&entries[index]) {
++                            index += 1;
++                        }
++                        let length = (index - first) * PAGE;
++                        let address = at + first * PAGE;
++                        if read(address, &mut scratch[..length]) {
++                            read_bytes += length;
++                            find_slots(address, &scratch[..length], &mut found);
++                            if !found.is_empty() {
++                                return (found, read_bytes);
++                            }
++                        }
++                    }
++                }
++                // Repeat the last page at full batches in case the slots straddle it.
++                at += if count == PAGES { count - 1 } else { count } * PAGE;
++            }
++        }
++        (found, read_bytes)
++    }
++
++    pub(super) fn start(served: Family) {
++        let thread = std::thread::Builder::new().name("lx native prompts".into()).spawn(move || {
++            // SAFETY: changes only this worker's own scheduling priority.
++            unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL) };
++            let mut slots = Vec::new();
++            let mut written = served;
++            let mut next_scan = Instant::now() + Duration::from_secs(5);
++            let mut attempts = 0u8;
++            loop {
++                if slots.is_empty() && Instant::now() >= next_scan {
++                    let start = Instant::now();
++                    let (found, bytes) = scan();
++                    slots = found;
++                    attempts += 1;
++                    if slots.is_empty() {
++                        tracing::info!(attempts, mib = bytes >> 20, ms = start.elapsed().as_millis() as u64, "native prompt slots not ready");
++                        if attempts == 4 {
++                            tracing::warn!("native prompts kept their startup device because no live slot was verified");
++                            return;
++                        }
++                        next_scan = Instant::now() + Duration::from_secs(1 << attempts);
++                    } else {
++                        tracing::info!(slots = slots.len(), mib = bytes >> 20, ms = start.elapsed().as_millis() as u64, "native prompt slots ready");
++                        written = served;
++                    }
++                }
++                let active = super::super::prompt_input::active();
++                if !slots.is_empty() && active != written {
++                    slots.retain(|&slot| write(slot, active));
++                    if slots.is_empty() {
++                        attempts = 0;
++                        next_scan = Instant::now() + Duration::from_secs(1);
++                    } else {
++                        tracing::info!(?active, "native prompt glyphs switched");
++                        written = active;
++                    }
++                }
++                std::thread::sleep(Duration::from_millis(32));
++            }
++        });
++        if let Err(error) = thread {
++            tracing::warn!(%error, "could not start the native prompt worker");
++        }
++    }
++}
++
++pub(super) fn start(family: Family) {
++    #[cfg(windows)]
++    windows_live::start(family);
++    #[cfg(not(windows))]
++    let _ = family;
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn a_unique_slot_can_be_initialized_for_each_device() {
++        let field = INITIAL.to_le_bytes();
++        for family in [Family::Keyboard, Family::Xbox, Family::PlayStation] {
++            assert_eq!(initial_movie(&field, family).unwrap(), value(family).to_le_bytes());
++        }
++        assert!(initial_movie(&[field, field].concat(), Family::Xbox).is_none());
++    }
++
++    #[test]
++    fn a_live_slot_requires_both_markers_and_a_real_prompt() {
++        let stride = 16;
++        let mut bytes = [0; MAX_SLOT];
++        for (n, val) in [(0, LOW), (1, value(Family::Keyboard)), (2, HIGH), (3, 3.0f64.to_bits())] {
++            bytes[n * stride..n * stride + 8].copy_from_slice(&val.to_le_bytes());
++        }
++        let mut found = Vec::new();
++        find_slots(4096, &bytes, &mut found);
++        assert_eq!(found, [Slot { low: 4096, stride }]);
++        bytes[3 * stride..3 * stride + 8].fill(0);
++        found.clear();
++        find_slots(4096, &bytes, &mut found);
++        assert!(found.is_empty());
++    }
++}
 diff --git a/crates/jaxe-hle/src/modules/gameinput.rs b/crates/jaxe-hle/src/modules/gameinput.rs
-index 1dd7b1d3ea2f43ac8a58cccb5221f5f9aef06725..8cfb1b063a952e088a6951861fb09df971308e82 100644
+index 1dd7b1d3ea2f43ac8a58cccb5221f5f9aef06725..5b5c6fbce0c74a0f1079603bb9abb43e8768bf83 100644
 --- a/crates/jaxe-hle/src/modules/gameinput.rs
 +++ b/crates/jaxe-hle/src/modules/gameinput.rs
-@@ -22,6 +22,8 @@ use crate::{HleExport, HleModule};
+@@ -22,6 +22,9 @@ use crate::{HleExport, HleModule};
  
  #[cfg(any(windows, test))]
  mod hid;
 +mod control_hints;
++pub(super) mod prompt_input;
 +mod vehicle;
  
  /// The documented errors.
  pub const DEVICE_DISCONNECTED: HRESULT = 0x838A_0001_u32 as i32;
-@@ -87,26 +89,17 @@ const FALLBACK_BUTTONS: [(u8, u32); 14] = [
+@@ -87,26 +90,17 @@ const FALLBACK_BUTTONS: [(u8, u32); 14] = [
  /// mouse look (toggled with F2 or `` ` `` / `~`) plus I/J/K/L fallback;
  /// triggers come from LMB (RT) and RMB (LT). `Host::keys()` reports specific
  /// left/right modifiers (`0xA0..=0xA5`) rather than generic `0x10..=0x12`.
@@ -1303,7 +3329,7 @@ index 1dd7b1d3ea2f43ac8a58cccb5221f5f9aef06725..8cfb1b063a952e088a6951861fb09df9
      (0x27, RIGHT),          // Right arrow (D-pad Right)
      (0x26, UP),             // Up arrow: Phone (D-pad Up)
      (b'M', UP),             // M: Phone / Menu (D-pad Up)
-@@ -140,12 +133,17 @@ fn parse_env_flag(value: &str) -> bool {
+@@ -140,12 +134,17 @@ fn parse_env_flag(value: &str) -> bool {
  
  /// PC-style keyboard + mouse stand-in pad (`JAXE_KBM_PC=1`).
  /// Off by default so the existing keyboard table and tests stay unchanged.
@@ -1322,7 +3348,7 @@ index 1dd7b1d3ea2f43ac8a58cccb5221f5f9aef06725..8cfb1b063a952e088a6951861fb09df9
  /// Mouse-look sensitivity multiplier for `JAXE_KBM_PC=1`
  /// (`JAXE_MOUSE_SENS`, default `2.0`: players found 1 slow).
  #[cfg(windows)]
-@@ -192,12 +190,30 @@ impl MouseLook {
+@@ -192,12 +191,30 @@ impl MouseLook {
      }
  
      fn step(&mut self, dx: i32, dy: i32, dt: Duration, sens: f32, invert_y: bool) -> (f32, f32) {
@@ -1355,7 +3381,11 @@ index 1dd7b1d3ea2f43ac8a58cccb5221f5f9aef06725..8cfb1b063a952e088a6951861fb09df9
          // Only snap tiny residual decay to zero at rest so low-sensitivity
          // 1-pixel movements are never dropped.
          if dx == 0 && self.vx.abs() < Self::DEADZONE {
-@@ -290,11 +306,11 @@ trait Source: Send {
+@@ -287,14 +304,15 @@ trait Source: Send {
+     fn mouse_pad(&mut self, _active: bool) -> PadState {
+         PadState::default()
+     }
++    fn update_prompts(&mut self, _pads: &[Option<PadState>; PADS], _keys: &[KeyState]) {}
  }
  
  fn fallback(keys: &[KeyState]) -> PadState {
@@ -1370,7 +3400,7 @@ index 1dd7b1d3ea2f43ac8a58cccb5221f5f9aef06725..8cfb1b063a952e088a6951861fb09df9
          if keys.iter().any(|k| k.virtual_key == vk) {
              1.0
          } else {
-@@ -302,15 +318,41 @@ fn fallback_for(keys: &[KeyState], pc_mode: bool) -> PadState {
+@@ -302,15 +320,41 @@ fn fallback_for(keys: &[KeyState], pc_mode: bool) -> PadState {
          }
      };
      let table: &[(u8, u32)] = if pc_mode { &PC_BUTTONS } else { &FALLBACK_BUTTONS };
@@ -1420,7 +3450,7 @@ index 1dd7b1d3ea2f43ac8a58cccb5221f5f9aef06725..8cfb1b063a952e088a6951861fb09df9
          right_x: on(b'L') - on(b'J'),
          right_y: on(b'I') - on(b'K'),
      }
-@@ -549,6 +591,7 @@ struct State {
+@@ -549,6 +593,7 @@ struct State {
      /// PC keyboard and mouse: whether the player is taken to be in a vehicle
      /// ([`in_car`]), and whether F was down at the last poll.
      car: (bool, bool),
@@ -1428,7 +3458,7 @@ index 1dd7b1d3ea2f43ac8a58cccb5221f5f9aef06725..8cfb1b063a952e088a6951861fb09df9
  }
  
  /// A pad input named in `JAXE_CAR_AIM` / `JAXE_CAR_FIRE`: a button
-@@ -593,38 +636,40 @@ fn wheel_open() -> bool {
+@@ -593,38 +638,40 @@ fn wheel_open() -> bool {
      at != 0 && (START.elapsed().as_millis() as u64 + 1).saturating_sub(at) < WHEEL_OPEN_MS
  }
  
@@ -1486,7 +3516,7 @@ index 1dd7b1d3ea2f43ac8a58cccb5221f5f9aef06725..8cfb1b063a952e088a6951861fb09df9
          }
      }
      (pad, mouse, (inside, f))
-@@ -676,6 +721,7 @@ impl Hub {
+@@ -676,6 +723,7 @@ impl Hub {
                  pending: Vec::new(),
                  running: Vec::new(),
                  car: (false, false),
@@ -1494,7 +3524,7 @@ index 1dd7b1d3ea2f43ac8a58cccb5221f5f9aef06725..8cfb1b063a952e088a6951861fb09df9
              }),
              returned: Condvar::new(),
          }));
-@@ -691,6 +737,9 @@ impl Hub {
+@@ -691,6 +739,9 @@ impl Hub {
  
      /// A hub over the host's input, polled from now on.
      fn start(source: Box<dyn Source>) -> &'static Hub {
@@ -1504,7 +3534,15 @@ index 1dd7b1d3ea2f43ac8a58cccb5221f5f9aef06725..8cfb1b063a952e088a6951861fb09df9
          let hub = Hub::new(source, one_pad());
          hub.poll();
          std::thread::spawn(move || {
-@@ -769,9 +818,12 @@ impl State {
+@@ -714,6 +765,7 @@ impl Hub {
+             let keys = source.keys();
+             let stand_in_active = self.one_pad || pads.iter().all(Option::is_none);
+             let mouse = source.mouse_pad(stand_in_active);
++            source.update_prompts(&pads, &keys);
+             (pads, keys, mouse)
+         };
+         let events = self
+@@ -769,9 +821,12 @@ impl State {
          let now = now();
          let mut events = std::mem::take(&mut self.pending);
          let stand_in = if pc_kbm() {
@@ -1519,7 +3557,89 @@ index 1dd7b1d3ea2f43ac8a58cccb5221f5f9aef06725..8cfb1b063a952e088a6951861fb09df9
              }
              self.car = car;
              merged(pad, mouse)
-@@ -2320,24 +2372,66 @@ mod tests {
+@@ -1488,6 +1543,10 @@ mod host {
+         mouse_last_poll: Option<Instant>,
+         mouse_look: MouseLook,
+         mouse_buttons: MouseButtons,
++        prompt_devices: [prompt_input::Family; PADS],
++        prompt_tracker: prompt_input::Tracker,
++        prompt_mouse: Option<(i32, i32, u8)>,
++        prompt_mouse_active: bool,
+     }
+ 
+     impl Host {
+@@ -1542,7 +1601,14 @@ mod host {
+ 
+     impl Source for Host {
+         fn pad(&mut self, slot: usize) -> Option<PadState> {
+-            let mut pad = self.xinput_pad(slot).or_else(|| self.sony.pad(slot))?;
++            let mut pad = if let Some(pad) = self.xinput_pad(slot) {
++                self.prompt_devices[slot] = prompt_input::Family::Xbox;
++                pad
++            } else {
++                let pad = self.sony.pad(slot)?;
++                self.prompt_devices[slot] = prompt_input::Family::PlayStation;
++                pad
++            };
+             // The scripted keys (`JAXE_KEYS`) also press the first
+             // pad's buttons, by the stand-in pad's table: with a real pad
+             // connected the stand-in is not there, and a title that listens
+@@ -1557,6 +1623,18 @@ mod host {
+             Some(pad)
+         }
+ 
++        fn update_prompts(&mut self, pads: &[Option<PadState>; PADS], keys: &[KeyState]) {
++            if !prompt_input::enabled() {
++                return;
++            }
++            let devices = std::array::from_fn(|slot| pads[slot].map(|pad| (self.prompt_devices[slot], pad)));
++            let previous = prompt_input::active();
++            let active = self.prompt_tracker.observe(devices, keys, self.prompt_mouse_active);
++            if active != previous {
++                prompt_input::set_active(active);
++            }
++        }
++
+         fn keys(&mut self) -> Vec<KeyState> {
+             let mut down = scripted();
+             if focused() {
+@@ -1595,11 +1673,14 @@ mod host {
+         }
+ 
+         fn mouse_pad(&mut self, active: bool) -> PadState {
++            self.prompt_mouse_active = false;
+             if !pc_kbm() || !active {
++                self.prompt_mouse = None;
+                 self.disarm_mouse(foreground_window(), "stand-in inactive");
+                 return PadState::default();
+             }
+             let Some(hwnd) = foreground_window() else {
++                self.prompt_mouse = None;
+                 self.disarm_mouse(None, "focus lost");
+                 return PadState::default();
+             };
+@@ -1637,9 +1718,20 @@ mod host {
+             let mut pos = POINT::default();
+             // SAFETY: valid pointer to our initialized POINT.
+             if unsafe { GetCursorPos(&mut pos) } == 0 {
++                self.prompt_mouse = None;
+                 self.disarm_mouse(Some(hwnd), "cursor query failed");
+                 return PadState::default();
+             }
++            if prompt_input::enabled() {
++                let buttons = u8::from(key_down(0x01)) | (u8::from(key_down(0x02)) << 1) | (u8::from(key_down(0x04)) << 2);
++                let in_client = (c_left..c_right).contains(&pos.x) && (c_top..c_bottom).contains(&pos.y);
++                let old = self.prompt_mouse.replace((pos.x, pos.y, buttons));
++                if let Some((x, y, was_down)) = old.filter(|_| in_client || self.mouse_locked) {
++                    let (x, y) = if self.mouse_locked { self.anchor } else { (x, y) };
++                    self.prompt_mouse_active = buttons & !was_down != 0
++                        || pos.x.abs_diff(x) + pos.y.abs_diff(y) >= 2;
++                }
++            }
+ 
+             let now = Instant::now();
+             let dt = self
+@@ -2320,24 +2412,66 @@ mod tests {
              ..Default::default()
          };
          // On foot: W is the stick only; mouse buttons stay triggers.
@@ -1590,7 +3710,7 @@ index 1dd7b1d3ea2f43ac8a58cccb5221f5f9aef06725..8cfb1b063a952e088a6951861fb09df9
      }
  
      #[test]
-@@ -2357,7 +2451,7 @@ mod tests {
+@@ -2357,7 +2491,7 @@ mod tests {
              key(b'V'), // V -> View (Camera)
              key(0x1B), // Esc -> Menu
          ];
@@ -1689,6 +3809,126 @@ index 0000000000000000000000000000000000000000..aa2638336117d2001653b3655f7db30f
 +                assert_eq!(fallback_for(&keys, true, driving).buttons, expected, "{}", entry.action);
 +            }
 +        }
++    }
++}
+diff --git a/crates/jaxe-hle/src/modules/gameinput/prompt_input.rs b/crates/jaxe-hle/src/modules/gameinput/prompt_input.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..af4ec501cfd5af468873b19c4d204c2bbca1f5c7
+--- /dev/null
++++ b/crates/jaxe-hle/src/modules/gameinput/prompt_input.rs
+@@ -0,0 +1,114 @@
++//! The glyphs follow real input activity, independently of the merged virtual pad.
++
++use super::{KeyState, PADS, PadState};
++use std::sync::OnceLock;
++use std::sync::atomic::{AtomicU8, Ordering};
++
++#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
++#[repr(u8)]
++pub(in crate::modules) enum Family {
++    Xbox = 0,
++    PlayStation = 1,
++    #[default]
++    Keyboard = 2,
++}
++
++static ACTIVE: AtomicU8 = AtomicU8::new(Family::Keyboard as u8);
++
++pub(in crate::modules) fn enabled() -> bool {
++    static ENABLED: OnceLock<bool> = OnceLock::new();
++    *ENABLED.get_or_init(|| std::env::var_os("JAXE_CONTROL_GLYPHS_AUTO").is_some_and(|v| v == "1"))
++}
++
++pub(in crate::modules) fn active() -> Family {
++    match ACTIVE.load(Ordering::Relaxed) {
++        0 => Family::Xbox,
++        1 => Family::PlayStation,
++        _ => Family::Keyboard,
++    }
++}
++
++pub(super) fn set_active(family: Family) {
++    ACTIVE.store(family as u8, Ordering::Relaxed);
++    tracing::info!(?family, "native prompt input device changed");
++}
++
++#[derive(Default)]
++pub(super) struct Tracker {
++    active: Family,
++    slot: Option<usize>,
++    keys: [u64; 4],
++    previous: [Option<(Family, PadState)>; PADS],
++    observed_input: bool,
++}
++
++impl Tracker {
++    pub(super) fn observe(
++        &mut self,
++        pads: [Option<(Family, PadState)>; PADS],
++        keys: &[KeyState],
++        mouse: bool,
++    ) -> Family {
++        let mut held = [0u64; 4];
++        for key in keys {
++            let code = usize::from(key.virtual_key);
++            held[code / 64] |= 1 << (code % 64);
++        }
++        let keyboard = mouse || held.iter().zip(self.keys).any(|(now, before)| now & !before != 0);
++        self.keys = held;
++        let pad_activity = pads.iter().enumerate().find_map(|(slot, current)| {
++            let (family, pad) = (*current)?;
++            let old = self.previous[slot].filter(|(old, _)| *old == family).map_or_else(PadState::default, |(_, p)| p);
++            pad_acted(pad, old).then_some((slot, family))
++        });
++        self.previous = pads;
++
++        if keyboard {
++            self.active = Family::Keyboard;
++            self.slot = None;
++            self.observed_input = true;
++        } else if let Some((slot, family)) = pad_activity {
++            self.active = family;
++            self.slot = Some(slot);
++            self.observed_input = true;
++        } else if !self.observed_input || self.slot.is_some_and(|slot| {
++            pads[slot].is_none_or(|(family, _)| family != self.active)
++        }) {
++            let connected = pads.iter().enumerate().find_map(|(slot, pad)| pad.map(|(family, _)| (slot, family)));
++            (self.slot, self.active) = connected.map_or((None, Family::Keyboard), |(slot, family)| (Some(slot), family));
++        }
++        self.active
++    }
++}
++
++fn pad_acted(pad: PadState, last: PadState) -> bool {
++    pad.buttons & !last.buttons != 0 || [
++        (pad.left_trigger, last.left_trigger), (pad.right_trigger, last.right_trigger),
++        (pad.left_x, last.left_x), (pad.left_y, last.left_y),
++        (pad.right_x, last.right_x), (pad.right_y, last.right_y),
++    ].into_iter().any(|(now, before)| now.abs() > 0.22 && (now - before).abs() > 0.12)
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn controls_follow_recent_activity_ignoring_idle_pads_and_stick_drift() {
++        let mut tracker = Tracker::default();
++        let playstation = Some((Family::PlayStation, PadState::default()));
++        let xbox = Some((Family::Xbox, PadState::default()));
++        assert_eq!(tracker.observe([None; PADS], &[], false), Family::Keyboard);
++        assert_eq!(tracker.observe([playstation, xbox, None, None], &[], false), Family::PlayStation);
++        let a = Some((Family::Xbox, PadState { buttons: super::super::A, ..Default::default() }));
++        assert_eq!(tracker.observe([playstation, a, None, None], &[], false), Family::Xbox);
++        let enter = KeyState { virtual_key: 13, ..Default::default() };
++        assert_eq!(tracker.observe([playstation, a, None, None], &[enter], false), Family::Keyboard);
++        let drift = Some((Family::PlayStation, PadState { left_x: 0.08, ..Default::default() }));
++        assert_eq!(tracker.observe([drift, xbox, None, None], &[], false), Family::Keyboard);
++        let tilt = Some((Family::PlayStation, PadState { left_x: 0.65, ..Default::default() }));
++        assert_eq!(tracker.observe([tilt, xbox, None, None], &[], false), Family::PlayStation);
++        assert_eq!(tracker.observe([None, xbox, None, None], &[], false), Family::Xbox);
++        assert_eq!(tracker.observe([None, xbox, None, None], &[], true), Family::Keyboard);
 +    }
 +}
 diff --git a/crates/jaxe-hle/src/modules/gameinput/vehicle.rs b/crates/jaxe-hle/src/modules/gameinput/vehicle.rs
@@ -1931,3 +4171,308 @@ index aada33a805e02706ccbe3547bb0bc8d330ba728a..c672a8e180741fd8b8bda60b2667f95e
  
  pub use dxbc::{Container, FourCC, Part};
  pub use dxil::{DxilProgram, ShaderKind, XboxExtras};
+diff --git a/tools/lx_control_glyphs.py b/tools/lx_control_glyphs.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..63c4d91d455285c955e81ab3a73cebaf86a88e2d
+--- /dev/null
++++ b/tools/lx_control_glyphs.py
+@@ -0,0 +1,299 @@
++#!/usr/bin/env python3
++# SPDX-License-Identifier: GPL-3.0-or-later
++"""Generate the standalone lx_amd input glyph library from original vector art.
++
++The GFX writer, ABC reader and AVM2 assembler come from Leonida/Mandy.
++Pass the path to its tools directory with --reference. No game file is read.
++"""
++
++import argparse
++from pathlib import Path
++import struct
++import sys
++
++
++FONT = {
++    "A": (14, 17, 17, 31, 17, 17, 17), "B": (30, 17, 17, 30, 17, 17, 30),
++    "C": (14, 17, 16, 16, 16, 17, 14), "D": (30, 17, 17, 17, 17, 17, 30),
++    "E": (31, 16, 16, 30, 16, 16, 31), "F": (31, 16, 16, 30, 16, 16, 16),
++    "G": (14, 17, 16, 23, 17, 17, 15), "H": (17, 17, 17, 31, 17, 17, 17),
++    "I": (31, 4, 4, 4, 4, 4, 31), "J": (7, 2, 2, 2, 2, 18, 12),
++    "K": (17, 18, 20, 24, 20, 18, 17),
++    "L": (16, 16, 16, 16, 16, 16, 31), "M": (17, 27, 21, 21, 17, 17, 17),
++    "N": (17, 25, 21, 19, 17, 17, 17), "O": (14, 17, 17, 17, 17, 17, 14),
++    "P": (30, 17, 17, 30, 16, 16, 16), "Q": (14, 17, 17, 17, 21, 18, 13),
++    "R": (30, 17, 17, 30, 20, 18, 17), "S": (15, 16, 16, 14, 1, 1, 30),
++    "T": (31, 4, 4, 4, 4, 4, 4), "U": (17, 17, 17, 17, 17, 17, 14),
++    "V": (17, 17, 17, 17, 17, 10, 4),
++    "W": (17, 17, 17, 21, 21, 27, 17), "X": (17, 17, 10, 4, 10, 17, 17),
++    "Y": (17, 17, 10, 4, 4, 4, 4), "Z": (31, 1, 2, 4, 8, 16, 31),
++    "↑": (4, 14, 21, 4, 4, 4, 4), "↓": (4, 4, 4, 4, 21, 14, 4),
++    "←": (0, 4, 8, 31, 8, 4, 0), "→": (0, 4, 2, 31, 2, 4, 0),
++    "/": (1, 1, 2, 4, 8, 16, 16), " ": (0, 0, 0, 0, 0, 0, 0),
++}
++
++def keyboard_set(pc):
++    """The upstream artwork with the labels for lx_amd's equivalent keys."""
++    pc.BUILTIN.update({16: ("wide", "CTRL"), 30: ("wide", "ENTER"), 31: ("wide", "BACK"),
++                       32: ("wide", "SPACE"), 39: ("key", "V")})
++    # Only these characters are absent from the locked upstream font.
++    letters = {
++        "K": (0.60, [[(0, 0), (0, 1)], [(0.6, 0), (0, 0.56), (0.6, 1)]]),
++        "N": (0.64, [[(0, 1), (0, 0), (0.64, 1), (0.64, 0)]]),
++        "V": (0.65, [[(0, 0), (0.325, 1), (0.65, 0)]]),
++    }
++    for character, strokes in letters.items():
++        pc.LETTERS.setdefault(character, strokes)
++    return pc.trace(pc.builtin(scale=3), tolerance=0.12)
++
++
++def write_label(glyph, text, cx, cy, size, color, swf):
++    points = []
++    width = (6 * len(text) - 1) * size
++    left, top = cx - width / 2, cy - 3.5 * size
++    for letter, char in enumerate(text):
++        rows = list(FONT[char])
++        for row in range(len(rows)):
++            column = 0
++            while column < 5:
++                if not rows[row] & (16 >> column):
++                    column += 1
++                    continue
++                end = column + 1
++                while end < 5 and rows[row] & (16 >> end):
++                    end += 1
++                mask = sum(16 >> x for x in range(column, end))
++                bottom = row + 1
++                while bottom < len(rows) and rows[bottom] & mask == mask:
++                    bottom += 1
++                for line in range(row, bottom):
++                    rows[line] &= ~mask
++                x0 = left + (letter * 6 + column) * size
++                x1 = left + (letter * 6 + end) * size
++                y0, y1 = top + row * size, top + bottom * size
++                points.append(swf.poly_contour([
++                    (x0 * swf.TWIP, y0 * swf.TWIP), (x1 * swf.TWIP, y0 * swf.TWIP),
++                    (x1 * swf.TWIP, y1 * swf.TWIP), (x0 * swf.TWIP, y1 * swf.TWIP),
++                ]))
++                column = end
++    glyph.items.append(glyph.m.shape(points, color))
++
++
++def cap(glyph, lines, box, swf):
++    left, top, right, bottom = box
++    glyph.rrect(left, top, right, bottom, (4,) * 4, swf.RIM)
++    glyph.rrect(left + 2, top + 2, right - 2, bottom - 2, (3,) * 4, swf.PANEL)
++    cx, cy = (left + right) / 2, (top + bottom) / 2
++    for index, label in enumerate(lines):
++        size = min((right - left - 9) / (6 * len(label) - 1), 3.25 if index == 0 else 1.65)
++        offset = 0 if len(lines) == 1 else (-8, 10)[index]
++        write_label(glyph, label, cx, cy + offset, size, swf.INK, swf)
++
++
++def xbox(movie, n, playstation, swf):
++    if n not in (*range(30, 40), 16, 25):
++        return playstation
++    glyph = swf.Glyph(movie)
++    if 30 <= n <= 33:
++        swf.disc_base(glyph)
++        letter = "ABXY"[n - 30]
++        color = (swf.GREEN, swf.RED, swf.BLUE, (255, 219, 87, 255))[n - 30]
++        write_label(glyph, letter, 32, 32, 4.4, color, swf)
++    elif n in (34, 35, 36, 37):
++        cap(glyph, (('LB', 'LT', 'RB', 'RT')[n - 34],), (3, 16, 61, 48), swf)
++    elif n == 38:
++        swf.draw_options(glyph)
++    elif n == 39:
++        glyph.rrect(8, 16, 45, 43, (4,) * 4, swf.RIM)
++        glyph.rrect(11, 19, 42, 40, (3,) * 4, swf.PANEL)
++        glyph.rrect(20, 25, 56, 51, (4,) * 4, swf.RIM)
++        glyph.rrect(23, 28, 53, 48, (3,) * 4, swf.PANEL)
++    else:
++        cap(glyph, ('LS' if n == 16 else 'RS',), (6, 10, 58, 54), swf)
++    return glyph.items
++
++
++def prompt_code(abc_file, avm, swf):
++    names = [f"Main_Button_{n}" for n in sorted(swf.GLYPHS)]
++    abc = abc_file.parse(swf.build_abc(names))
++    main = abc.find_class(avm.MAIN)
++    traits = abc.classes[main][1]
++    public = abc.namespace(abc_file.NS_PACKAGE, "")
++
++    def qname(name):
++        return abc.qname(public, name)
++
++    initial = abc.body_of(abc.classes[main][0])
++    number = qname("Number")
++    family, low, high = (qname(name) for name in ("lxFamily", "lxLow", "lxHigh"))
++    shown, created = (qname(name) for name in ("lxShown", "lxCreated"))
++    tick_callback, added_callback = (qname(name) for name in ("lxTickFn", "lxAddedFn"))
++    show, init, tick, added = (qname(name) for name in ("lxShow", "lxInit", "lxTick", "lxAdded"))
++    for slot, field, default in ((1, low, None), (2, family, avm.FAMILY_UNSET), (3, high, None),
++                                 (4, created, 0), (5, shown, 0), (6, tick_callback, None), (7, added_callback, None)):
++        value_type = 0 if field in (tick_callback, added_callback) else number
++        data = [slot, value_type, 0]
++        if default is not None:
++            abc.doubles.append(struct.pack("<Q", default))
++            data = [slot, value_type, len(abc.doubles) - 1, abc_file.CONST_DOUBLE]
++        traits.append(abc_file.Trait(field, abc_file.TRAIT_SLOT, data))
++
++    setter = avm.Asm()
++    for field, sentinel in ((low, avm.SENTINEL_LOW), (high, avm.SENTINEL_HIGH)):
++        abc.doubles.append(struct.pack("<Q", avm.half(sentinel)))
++        setter.op(avm.GETLOCAL0).op(avm.PUSHDOUBLE, len(abc.doubles) - 1)
++        setter.op(avm.PUSHBYTE, 2).op(avm.MULTIPLY).op(avm.SETPROPERTY, field)
++    initial.code = initial.code[:2] + setter.code() + initial.code[2:]
++    initial.max_stack = 3
++    avm.check_body(abc, initial)
++
++    def increment(op, field):
++        op.op(avm.GETLOCAL0).op(avm.GETLOCAL0).op(avm.GETPROPERTY, field)
++        op.op(avm.INCREMENT).op(avm.SETPROPERTY, field)
++
++    def method(field, locals_count, body):
++        idx = abc.method(params=1)
++        op = avm.Asm()
++        op.op(avm.GETLOCAL0).op(avm.PUSHSCOPE)
++        body(op)
++        end = op.here()
++        op.op(avm.POP).op(avm.RETURNVOID)
++        scope = initial.init_scope
++        content = abc_file.Body(idx, 4, locals_count, scope, scope + 1, op.code(), [(2, end, end, 0, 0)])
++        avm.check_body(abc, content)
++        abc.bodies.append(content)
++        traits.append(abc_file.Trait(field, abc_file.TRAIT_METHOD, [0, idx]))
++
++    def show_clip(op):
++        op.op(avm.GETLOCAL0).op(avm.GETPROPERTY, family).op(avm.SETLOCAL2)
++        for index in range(3):
++            op.op(avm.GETLOCAL1).op(avm.PUSHBYTE, index + 1)
++            op.op(avm.CALLPROPERTY, qname("getChildAt"), 1).op(avm.SETLOCAL3)
++            op.op(avm.GETLOCAL2).op(avm.PUSHBYTE, index).op(avm.EQUALS).op(avm.SETLOCAL, 4)
++            op.op(avm.GETLOCAL3).op(avm.GETPROPERTY, qname("visible")).op(avm.GETLOCAL, 4)
++            op.op(avm.IFEQ, f"next{index}")
++            op.op(avm.GETLOCAL3).op(avm.GETLOCAL, 4).op(avm.SETPROPERTY, qname("visible"))
++            increment(op, shown)
++            op.label(f"next{index}")
++        op.op(avm.RETURNVOID)
++
++    def on_init(op):
++        increment(op, created)
++        op.op(avm.GETLOCAL0).op(avm.GETLOCAL1).op(avm.CALLPROPVOID, show, 1)
++        op.op(avm.GETLOCAL0).op(avm.GETPROPERTY, tick_callback).op(avm.IFTRUE, "callback")
++        op.op(avm.GETLOCAL0).op(avm.GETLOCAL0).op(avm.GETPROPERTY, tick).op(avm.SETPROPERTY, tick_callback)
++        op.op(avm.GETLOCAL0).op(avm.GETLOCAL0).op(avm.GETPROPERTY, added).op(avm.SETPROPERTY, added_callback)
++        op.label("callback")
++        op.op(avm.GETLOCAL1).op(avm.PUSHSTRING, abc.string("enterFrame"))
++        op.op(avm.GETLOCAL0).op(avm.GETPROPERTY, tick_callback).op(avm.CALLPROPVOID, qname("addEventListener"), 2)
++        op.op(avm.RETURNVOID)
++
++    def on_tick(op):
++        op.op(avm.GETLOCAL1).op(avm.GETPROPERTY, qname("currentTarget")).op(avm.SETLOCAL2)
++        op.op(avm.GETLOCAL2).op(avm.GETPROPERTY, qname("stage")).op(avm.IFTRUE, "on_stage")
++        op.op(avm.GETLOCAL2).op(avm.PUSHSTRING, abc.string("enterFrame"))
++        op.op(avm.GETLOCAL0).op(avm.GETPROPERTY, tick_callback).op(avm.CALLPROPVOID, qname("removeEventListener"), 2)
++        op.op(avm.GETLOCAL2).op(avm.PUSHSTRING, abc.string("addedToStage"))
++        op.op(avm.GETLOCAL0).op(avm.GETPROPERTY, added_callback).op(avm.CALLPROPVOID, qname("addEventListener"), 2)
++        op.op(avm.RETURNVOID)
++        op.label("on_stage")
++        op.op(avm.GETLOCAL0).op(avm.GETLOCAL2).op(avm.CALLPROPVOID, show, 1).op(avm.RETURNVOID)
++
++    def on_added(op):
++        op.op(avm.GETLOCAL1).op(avm.GETPROPERTY, qname("currentTarget")).op(avm.SETLOCAL2)
++        op.op(avm.GETLOCAL2).op(avm.PUSHSTRING, abc.string("addedToStage"))
++        op.op(avm.GETLOCAL0).op(avm.GETPROPERTY, added_callback).op(avm.CALLPROPVOID, qname("removeEventListener"), 2)
++        op.op(avm.GETLOCAL0).op(avm.GETLOCAL2).op(avm.CALLPROPVOID, init, 1).op(avm.RETURNVOID)
++
++    method(show, 5, show_clip)
++    method(tick, 3, on_tick)
++    method(added, 3, on_added)
++    method(init, 2, on_init)
++
++    for name in names:
++        symbol = abc.find_class(f"{swf.PACKAGE}:{name}")
++        ctor = abc.body_of(abc.instances[symbol].iinit)
++        if ctor.code != avm.PLAIN_CONSTRUCTOR or ctor.exceptions:
++            raise ValueError(f"unexpected constructor for {name}")
++        op = avm.Asm()
++        op.out += ctor.code[:-1]
++        start = op.here()
++        op.op(avm.GETLEX, abc.instances[main].name).op(avm.GETLOCAL0).op(avm.CALLPROPVOID, init, 1)
++        end = op.here()
++        op.op(avm.RETURNVOID)
++        handler = op.here()
++        op.op(avm.POP).op(avm.RETURNVOID)
++        ctor.code, ctor.exceptions, ctor.max_stack = op.code(), [(start, end, handler, 0, 0)], 2
++        avm.check_body(abc, ctor)
++    return abc.serialize()
++
++
++def build_movie(swf, avm, abc_file):
++    keyboard = keyboard_set(avm.pc)
++    movie = swf.Movie(compact=True)
++    pictures = {}
++    for n in sorted(swf.GLYPHS):
++        original = swf.build_sprite(movie, n).items[1:]
++        keys = [part for part in keyboard.sprite(movie, n).items if part != avm.bounds_shape_pc(movie, n)]
++        if not keys:
++            raise ValueError(f"empty keyboard prompt {n}")
++        pictures[n] = (avm.bounds_shape(movie, n), (xbox(movie, n, original, swf), original, keys))
++
++    def sprite(sid, props):
++        frames = b"".join(avm.place(depth, *prop) for depth, prop in enumerate(props, 1))
++        return swf.tag(39, struct.pack("<HH", sid, 1) + frames + swf.tag(1, b"") + swf.tag(0, b""))
++
++    tags = [swf.tag(1000, bytes([1, 4, 0, 0, 0, 0, 14, 0, 0, 11]) + b"input_icons\0\0"),
++            swf.tag(69, bytes([8, 0, 0, 0])), swf.tag(9, bytes(3)),
++            swf.tag(43, swf.cstr("platform_xbsx_input_icons_Main"))]
++    tags.extend(swf.tag(32, movie.shapes[key][1]) for key in movie.order)
++    symbols, clips = [], {}
++    sid = movie.next_id
++    for n, (canvas, groups) in pictures.items():
++        props = [canvas]
++        for parts in groups:
++            key = tuple(parts)
++            if key not in clips:
++                clips[key] = sid
++                tags.append(sprite(sid, parts))
++                sid += 1
++            props.append((clips[key], 0, 0))
++        tags.append(sprite(sid, props))
++        symbols.append((sid, f"{swf.EXPORT_PREFIX}Main_Button_{n}"))
++        sid += 1
++
++    def symbol_list(entries):
++        return struct.pack("<H", len(entries)) + b"".join(struct.pack("<H", sid) + swf.cstr(name) for sid, name in entries)
++
++    tags.extend([swf.tag(56, symbol_list(symbols)),
++                 swf.tag(82, struct.pack("<I", 1) + b"frame1\0" + prompt_code(abc_file, avm, swf)),
++                 swf.tag(76, symbol_list(symbols + [(0, f"{swf.PACKAGE}.Main")])), swf.tag(1, b""), swf.tag(0, b"")])
++    body = swf.HEADER_FRAME + b"".join(tags)
++    data = swf.pad_movie(b"GFX*" + struct.pack("<I", len(body) + 8) + body, avm.MOVIE_SIZE)
++    built_tags, _ = swf.read_tags(data)
++    exports = swf.exports_of(built_tags)
++    if sorted(exports.values()) != sorted(swf.GLYPHS) or avm.family_offset(data) <= 0:
++        raise ValueError("the generated library is incomplete")
++    for sentinel in (avm.SENTINEL_LOW, avm.SENTINEL_HIGH):
++        if struct.pack("<Q", sentinel) in data:
++            raise ValueError("runtime marker must only exist after Scaleform initializes it")
++    return data
++
++
++def main():
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument("--reference", type=Path, required=True)
++    parser.add_argument("--out", type=Path, required=True)
++    args = parser.parse_args()
++    sys.path.insert(0, str(args.reference.resolve(strict=True)))
++    import abc_file
++    import live_prompt_glyphs as avm
++    import ps_prompt_glyphs as swf
++
++    data = build_movie(swf, avm, abc_file)
++    args.out.write_bytes(data)
++    print(f"{args.out.name}: {len(data)} bytes, {len(swf.GLYPHS)} prompts, 3 devices")
++
++
++if __name__ == "__main__":
++    main()

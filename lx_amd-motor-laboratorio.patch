@@ -1,0 +1,1933 @@
+diff --git a/apps/jaxe/src/run.rs b/apps/jaxe/src/run.rs
+index 7857fbc3eb5d4370779cb80bee11a4f14f4a9532..64245befedb78fea7346dabd3618288b881cefb4 100644
+--- a/apps/jaxe/src/run.rs
++++ b/apps/jaxe/src/run.rs
+@@ -8,6 +8,10 @@ use crate::{Console, Unimplemented};
+ #[path = "fsr_4k.rs"]
+ mod fsr_4k;
+ 
++#[cfg(any(windows, test))]
++#[path = "vehicle_input.rs"]
++mod vehicle_input;
++
+ #[cfg(any(windows, test))]
+ const SKIP_CPU_CHECK_ENV: &str = "JAXE_SKIP_CPU_CHECK";
+ 
+@@ -207,6 +211,10 @@ pub fn run(
+     // whole run (two blocks of 114.7 MB each for the title, in
+     // physical memory: run 65's memory map).
+     let image_name = prepared.file_name();
++    #[cfg(windows)]
++    if execute {
++        vehicle_input::configure(image.base(), &original, &image.info().sections);
++    }
+     drop(prepared);
+     drop(original);
+     jaxe_hle::runtime::set_main_image(image.base());
+diff --git a/apps/jaxe/src/vehicle_input.rs b/apps/jaxe/src/vehicle_input.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..f9c9adbbc7221ac4d33dac45e487065731710fb4
+--- /dev/null
++++ b/apps/jaxe/src/vehicle_input.rs
+@@ -0,0 +1,87 @@
++use jaxe_pe::SectionInfo;
++
++const EXECUTE: u32 = 0x2000_0000;
++const WRITE: u32 = 0x8000_0000;
++
++// Player vehicle setter identified by ProjectLeonida/mandy (GPL-3.0-or-later).
++// Its RIP-relative LEA references the player's current vehicle.
++const PREFIX: &[u8] = &[0x56, 0x57, 0x48, 0x83, 0xEC, 0x38, 0x48, 0x89, 0xCE, 0x48, 0x8D, 0x0D];
++const TRAILING: &[(usize, &[u8])] = &[
++    (16, &[0x48, 0x89, 0xF2, 0xE8]),
++    (24, &[0x48, 0x85, 0xF6, 0x0F, 0x84]),
++    (33, &[0x48, 0x89, 0xF1, 0xE8]),
++    (41, &[0x84, 0xC0, 0x0F, 0x85]),
++];
++
++fn vehicle_reference_rva(file: &[u8], sections: &[SectionInfo]) -> Option<usize> {
++    let mut unique = None;
++    for section in sections.iter().filter(|s| s.characteristics & EXECUTE != 0) {
++        let start = section.file_offset as usize;
++        let end = start.checked_add(section.file_size as usize)?;
++        let code = file.get(start..end)?;
++        for offset in memchr::memmem::find_iter(code, PREFIX) {
++            let Some(instructions) = code.get(offset..offset + 45) else { continue };
++            if !TRAILING.iter().all(|(at, bytes)| instructions[*at..*at + bytes.len()] == **bytes) {
++                continue;
++            }
++            let displacement = i32::from_le_bytes(instructions[12..16].try_into().ok()?);
++            let instruction_end = (section.rva as usize).checked_add(offset)?.checked_add(16)?;
++            let Some(target) = instruction_end.checked_add_signed(displacement as isize) else { continue };
++            let writable = sections.iter().any(|s| {
++                let start = s.rva as usize;
++                let end = start.saturating_add(s.virtual_size.max(s.file_size) as usize);
++                s.characteristics & (EXECUTE | WRITE) == WRITE
++                    && start <= target
++                    && target.checked_add(8).is_some_and(|target_end| target_end <= end)
++            });
++            if target % 8 == 0 && writable && unique.replace(target).is_some() {
++                return None;
++            }
++        }
++    }
++    unique
++}
++
++#[cfg(windows)]
++pub(super) fn configure(image_base: usize, file: &[u8], sections: &[SectionInfo]) {
++    use jaxe_hle::modules::gameinput;
++    if !gameinput::pc_kbm() {
++        return;
++    }
++    if let Some(address) = vehicle_reference_rva(file, sections).and_then(|rva| image_base.checked_add(rva)) {
++        gameinput::use_title_vehicle_reference(address);
++        tracing::info!("keyboard vehicle reference found");
++    } else {
++        tracing::info!("keyboard vehicle reference unavailable; F selects the fallback map");
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    fn put_match(file: &mut [u8], offset: usize, target: i32) {
++        let site = &mut file[offset..offset + 45];
++        site[..PREFIX.len()].copy_from_slice(PREFIX);
++        for &(at, bytes) in TRAILING {
++            site[at..at + bytes.len()].copy_from_slice(bytes);
++        }
++        site[12..16].copy_from_slice(&(target - 0x1000 - offset as i32 - 16).to_le_bytes());
++    }
++
++    #[test]
++    fn locates_only_a_unique_aligned_reference_in_game_data() {
++        let mut sections = [
++            SectionInfo { name: ".text".into(), rva: 0x1000, virtual_size: 128, file_offset: 0, file_size: 128, characteristics: EXECUTE },
++            SectionInfo { name: ".data".into(), rva: 0x2000, virtual_size: 64, file_offset: 128, file_size: 0, characteristics: WRITE },
++        ];
++        let mut file = [0; 128];
++        put_match(&mut file, 0, 0x2008);
++        assert_eq!(vehicle_reference_rva(&file, &sections), Some(0x2008));
++        sections[1].characteristics = 0;
++        assert_eq!(vehicle_reference_rva(&file, &sections), None);
++        sections[1].characteristics = WRITE;
++        put_match(&mut file, 64, 0x2010);
++        assert_eq!(vehicle_reference_rva(&file, &sections), None);
++    }
++}
+diff --git a/crates/jaxe-gpu/src/control_hud.rs b/crates/jaxe-gpu/src/control_hud.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..5db6090f5eb1c6d7899f2026e9f55db3bf7b55c5
+--- /dev/null
++++ b/crates/jaxe-gpu/src/control_hud.rs
+@@ -0,0 +1,41 @@
++//! Control hints passed from the input layer to the in-game overlay.
++
++use std::sync::OnceLock;
++use std::sync::atomic::{AtomicBool, Ordering};
++
++#[derive(Clone, Copy)]
++pub enum PadIcon {
++    Cross,
++    Circle,
++    Square,
++    Triangle,
++    Label(&'static str),
++}
++
++#[derive(Clone, Copy)]
++pub struct Hint {
++    pub action: &'static str,
++    pub key: &'static str,
++    pub pad: PadIcon,
++}
++
++static BINDINGS: OnceLock<[&'static [Hint]; 2]> = OnceLock::new();
++static DRIVING: AtomicBool = AtomicBool::new(false);
++
++pub fn register(on_foot: &'static [Hint], driving: &'static [Hint]) {
++    let _ = BINDINGS.set([on_foot, driving]);
++}
++
++pub fn set_driving(driving: bool) {
++    DRIVING.store(driving, Ordering::Relaxed);
++}
++
++#[cfg(windows)]
++pub(crate) fn bindings() -> Option<&'static [&'static [Hint]; 2]> {
++    BINDINGS.get()
++}
++
++#[cfg(windows)]
++pub(crate) fn driving() -> bool {
++    DRIVING.load(Ordering::Relaxed)
++}
+diff --git a/crates/jaxe-gpu/src/draw.rs b/crates/jaxe-gpu/src/draw.rs
+index fdf9ec190cc6517c9478334c0aff8239fcaff088..b336b3c8538ba03824ba2de3c033520cc4fd2acb 100644
+--- a/crates/jaxe-gpu/src/draw.rs
++++ b/crates/jaxe-gpu/src/draw.rs
+@@ -25,6 +25,8 @@ use crate::host::HostList;
+ use crate::object::This;
+ use crate::pipeline::host::HostPipeline;
+ 
++mod texture_stage_budget;
++
+ /// Shader interface metadata shared by every pipeline variant and draw.
+ pub(crate) struct TablePlan {
+     groups: Vec<TableGroup>,
+@@ -3683,6 +3685,11 @@ impl State {
+             )
+         };
+         drop(_p2_ht_bk);
++        let reservation = if required { None } else { texture_stage_budget::reserve(frame, span) };
++        if reservation.as_ref().is_some_and(|pass| pass.span().is_zero()) {
++            return;
++        }
++        let span = reservation.as_ref().map_or(span, texture_stage_budget::Reservation::span);
+         crate::phase2_prof::inc_by(crate::phase2_prof::c::HT_SLOTS_SCANNED, due.len() as u64);
+         let _p2_ht_up = crate::phase2_prof::span(crate::phase2_prof::t::HT_LOOP_UPLOAD);
+         let began = std::time::Instant::now();
+diff --git a/crates/jaxe-gpu/src/draw/texture_stage_budget.rs b/crates/jaxe-gpu/src/draw/texture_stage_budget.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..e4dc56aa962f5c81dc9f28a988ca3990c177aa53
+--- /dev/null
++++ b/crates/jaxe-gpu/src/draw/texture_stage_budget.rs
+@@ -0,0 +1,97 @@
++//! A time budget shared by optional texture work in one frame.
++
++use std::sync::{Mutex, OnceLock};
++use std::time::{Duration, Instant};
++
++#[derive(Default)]
++struct FrameBudget {
++    current: Option<u64>,
++    used: Duration,
++}
++
++impl FrameBudget {
++    fn reserve(&mut self, frame: u64, cap: Duration, requested: Duration) -> Duration {
++        match self.current {
++            Some(current) if current > frame => return Duration::ZERO,
++            Some(current) if current == frame => {}
++            _ => {
++                self.current = Some(frame);
++                self.used = Duration::ZERO;
++            }
++        }
++        let reserved = cap.saturating_sub(self.used).min(requested);
++        self.used += reserved;
++        reserved
++    }
++
++    fn finish(&mut self, frame: u64, reserved: Duration, elapsed: Duration) {
++        if self.current == Some(frame) {
++            self.used = self.used.saturating_sub(reserved).saturating_add(elapsed);
++        }
++    }
++}
++
++static LIMIT: OnceLock<Option<Duration>> = OnceLock::new();
++static BUDGET: Mutex<FrameBudget> = Mutex::new(FrameBudget { current: None, used: Duration::ZERO });
++
++pub(super) struct Reservation {
++    frame: u64,
++    started: Instant,
++    span: Duration,
++}
++
++impl Reservation {
++    pub(super) fn span(&self) -> Duration {
++        self.span
++    }
++}
++
++impl Drop for Reservation {
++    fn drop(&mut self) {
++        if self.span.is_zero() {
++            return;
++        }
++        let elapsed = self.started.elapsed();
++        let mut budget = BUDGET.lock().unwrap_or_else(|e| e.into_inner());
++        budget.finish(self.frame, self.span, elapsed);
++    }
++}
++
++/// `None` leaves the caller's established per-pass budget in use.
++/// A zero-length reservation means another optional pass took this frame's time.
++pub(super) fn reserve(frame: u64, requested: Duration) -> Option<Reservation> {
++    let &cap = LIMIT.get_or_init(|| {
++        let ms: u64 = std::env::var("JAXE_TEXTURE_FRAME_BUDGET_MS").ok()?.parse().ok()?;
++        (ms > 0).then(|| Duration::from_millis(ms.min(50)))
++    }).as_ref()?;
++    let span = BUDGET.lock().unwrap_or_else(|e| e.into_inner()).reserve(frame, cap, requested);
++    Some(Reservation { frame, started: Instant::now(), span })
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn optional_passes_share_the_budget_and_return_unused_time() {
++        let ms = Duration::from_millis;
++        let mut budget = FrameBudget::default();
++        assert_eq!(budget.reserve(1, ms(8), ms(6)), ms(6));
++        assert_eq!(budget.reserve(1, ms(8), ms(6)), ms(2));
++        budget.finish(1, ms(6), ms(3));
++        assert_eq!(budget.reserve(1, ms(8), ms(6)), ms(3));
++        budget.finish(1, ms(2), ms(20));
++        assert_eq!(budget.reserve(1, ms(8), ms(6)), Duration::ZERO);
++    }
++
++    #[test]
++    fn an_old_pass_cannot_charge_or_reset_the_next_frame() {
++        let ms = Duration::from_millis;
++        let mut budget = FrameBudget::default();
++        let earlier = budget.reserve(1, ms(8), ms(5));
++        assert_eq!(budget.reserve(2, ms(8), ms(6)), ms(6));
++        budget.finish(1, earlier, ms(18));
++        assert_eq!(budget.reserve(1, ms(8), ms(5)), Duration::ZERO);
++        assert_eq!(budget.reserve(2, ms(8), ms(6)), ms(2));
++    }
++}
+diff --git a/crates/jaxe-gpu/src/host.rs b/crates/jaxe-gpu/src/host.rs
+index 95ee35ca8cf7284c93ded26c5a45a8a7f421f2fc..9cf4671615cf6b39d0ea7383da705a0bd910f3f8 100644
+--- a/crates/jaxe-gpu/src/host.rs
++++ b/crates/jaxe-gpu/src/host.rs
+@@ -655,6 +655,14 @@ pub(crate) fn resident(device: &ID3D12Device, object: &impl Interface) -> window
+     let made = unsafe { device.MakeResident(&[Some(object)]) };
+     let us = started.elapsed().as_micros() as u64;
+     crate::phase2_prof::record_time(crate::phase2_prof::t::D3D_MAKE_RESIDENT, us);
++    if us >= 33_000 && crate::phase2_prof::on() {
++        tracing::info!(
++            target: "phase2_prof",
++            frame = crate::frame::current(),
++            ms = us as f64 / 1e3,
++            "D3D12_RESIDENCY_WAIT"
++        );
++    }
+     RESIDENT[0].fetch_add(1, Ordering::Relaxed);
+     RESIDENT[1].fetch_add(us, Ordering::Relaxed);
+     RESIDENT[2].fetch_max(us, Ordering::Relaxed);
+diff --git a/crates/jaxe-gpu/src/host/panel.rs b/crates/jaxe-gpu/src/host/panel.rs
+index 603b433245a9edd68e9d454bc871113c9f467c0c..8a28e7677afe3e41b7b555d0c337d36fc9d6693d 100644
+--- a/crates/jaxe-gpu/src/host/panel.rs
++++ b/crates/jaxe-gpu/src/host/panel.rs
+@@ -18,6 +18,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindow
+ 
+ use super::{Host, HostList, transition};
+ 
++mod control_overlay;
++
+ /// How often the overlay redraws its buffer.
+ const EVERY: Duration = Duration::from_millis(1000);
+ 
+@@ -63,12 +65,11 @@ fn shown() -> &'static AtomicBool {
+     SHOWN.get_or_init(|| AtomicBool::new(asked()))
+ }
+ 
+-/// F3 was pressed since the last call, with one of our windows in front.
+-fn pressed() -> bool {
+-    static DOWN: AtomicBool = AtomicBool::new(false);
++/// The key was pressed since the last call, with one of our windows in front.
++fn pressed(key: u16, was_down: &AtomicBool) -> bool {
+     // SAFETY: a plain query.
+-    let down = unsafe { GetAsyncKeyState(i32::from(VK_F3)) } < 0;
+-    if DOWN.swap(down, Ordering::Relaxed) || !down {
++    let down = unsafe { GetAsyncKeyState(i32::from(key)) } < 0;
++    if was_down.swap(down, Ordering::Relaxed) || !down {
+         return false;
+     }
+     let mut process = 0;
+@@ -256,8 +257,17 @@ impl Canvas {
+     /// Returns the ending `x` coordinate.
+     fn text(&mut self, mut x: u32, y: u32, px: u32, color: [u8; 3], text: &str) -> u32 {
+         let step = (GLYPH.0 + 1) * px;
+-        for ch in text.bytes() {
+-            let bits = glyph(ch.to_ascii_uppercase());
++        for ch in text.chars() {
++            let (letter, accent) = match ch.to_ascii_uppercase() {
++                'Á' | 'á' => (b'A', b'/'),
++                'É' | 'é' => (b'E', b'/'),
++                'Â' | 'â' => (b'A', b'^'),
++                'Ã' | 'ã' => (b'A', b'~'),
++                'Ç' | 'ç' => (b'C', b','),
++                ch if ch.is_ascii() => (ch as u8, 0),
++                _ => (b'?', 0),
++            };
++            let bits = glyph(letter);
+             for (row, &mask) in bits.iter().enumerate() {
+                 if mask == 0 {
+                     continue;
+@@ -268,6 +278,27 @@ impl Canvas {
+                     }
+                 }
+             }
++            if y >= 2 * px {
++                match accent {
++                    b'/' => {
++                        self.rect(x + 2 * px, y - px, px, px, color);
++                        self.rect(x + 3 * px, y - 2 * px, px, px, color);
++                    }
++                    b'^' => {
++                        self.rect(x + px, y - px, px, px, color);
++                        self.rect(x + 2 * px, y - 2 * px, px, px, color);
++                        self.rect(x + 3 * px, y - px, px, px, color);
++                    }
++                    b'~' => {
++                        self.rect(x + px, y - 2 * px, 2 * px, px, color);
++                        self.rect(x + 3 * px, y - px, 2 * px, px, color);
++                    }
++                    b',' => {
++                        self.rect(x + 2 * px, y + 7 * px, px, px, color);
++                    }
++                    _ => {}
++                }
++            }
+             x += step;
+         }
+         x
+@@ -920,6 +951,7 @@ pub(super) struct Panel {
+     compile_changed: bool,
+     banner: Option<Buffers>,
+     banner_failed: bool,
++    controls: control_overlay::Overlay,
+ }
+ 
+ impl Panel {
+@@ -947,15 +979,18 @@ impl Panel {
+             compile_changed: false,
+             banner: None,
+             banner_failed: false,
++            controls: control_overlay::Overlay::new(),
+         }
+     }
+ 
+     /// A frame was presented; `line`: the counters go back to 0 right behind
+     /// this call. (Not shown it asks for the key's state and shader queue.)
+     pub(super) fn frame(&mut self, line: bool) {
+-        if pressed() {
++        static F3_DOWN: AtomicBool = AtomicBool::new(false);
++        if pressed(VK_F3, &F3_DOWN) {
+             shown().fetch_xor(true, Ordering::Relaxed);
+         }
++        self.controls.frame();
+         let now = Instant::now();
+         let making = crate::pipeline::making();
+         if making > 0 {
+@@ -1101,7 +1136,8 @@ impl Panel {
+         self.last_size = (width, height);
+         let draw_hud = shown().load(Ordering::Relaxed) && !self.failed && self.snap.is_some();
+         let draw_banner = self.compile_making > 0 && !self.banner_failed;
+-        if !draw_hud && !draw_banner {
++        let draw_controls = self.controls.visible();
++        if !draw_hud && !draw_banner && !draw_controls {
+             return;
+         }
+         let began = Instant::now();
+@@ -1147,6 +1183,10 @@ impl Panel {
+             }
+         }
+ 
++        if draw_controls {
++            self.controls.draw(host, list, back, (width, height), format, hud_box);
++        }
++
+         self.cost += began.elapsed();
+     }
+ }
+diff --git a/crates/jaxe-gpu/src/host/panel/control_overlay.rs b/crates/jaxe-gpu/src/host/panel/control_overlay.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..21dbb490e1df1b5b34af0207f3ddd3ec813698ca
+--- /dev/null
++++ b/crates/jaxe-gpu/src/host/panel/control_overlay.rs
+@@ -0,0 +1,230 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++// Face button artwork from ProjectLeonida/mandy, tools/ps_prompt_glyphs.py
++// (371d8556f93c83775eb1dc627af4539e9dbec27b), rasterized for this overlay.
++
++use std::sync::atomic::AtomicBool;
++
++use windows::Win32::Graphics::Direct3D12::*;
++use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT;
++use windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_F4;
++
++use crate::control_hud::{self, Hint, PadIcon};
++
++use super::{BAR_BG, BG, Canvas, Host, HostList, MUTED, WHITE, YELLOW, bpp, pressed, scale};
++
++const COLS: u32 = 4;
++const COL_W: u32 = 152;
++const ROW_H: u32 = 34;
++const WIDTH: u32 = COLS * COL_W + 14;
++const HEIGHT: u32 = 130;
++
++pub(super) struct Overlay {
++    enabled: bool,
++    shown: bool,
++    f4_down: AtomicBool,
++    atlas: Option<Atlas>,
++    attempted: Option<(DXGI_FORMAT, u32)>,
++}
++
++impl Overlay {
++    pub(super) fn new() -> Self {
++        let enabled = crate::switch::on("JAXE_CONTROL_HINTS");
++        Self { enabled, shown: enabled, f4_down: AtomicBool::new(false), atlas: None, attempted: None }
++    }
++
++    pub(super) fn frame(&mut self) {
++        if self.enabled && pressed(VK_F4, &self.f4_down) {
++            self.shown = !self.shown;
++        }
++    }
++
++    pub(super) fn visible(&self) -> bool {
++        self.shown && control_hud::bindings().is_some()
++    }
++
++    pub(super) fn draw(
++        &mut self,
++        host: &Host,
++        list: &HostList,
++        back: &ID3D12Resource,
++        screen: (u32, u32),
++        format: DXGI_FORMAT,
++        perf: Option<(u32, u32, u32, u32)>,
++    ) {
++        let Some(bindings) = control_hud::bindings() else { return };
++        let scale = if screen.0 < 2 * (WIDTH + 36) { 1 } else { scale(screen.1) };
++        let Some(pos) = origin(screen, scale, perf) else { return };
++        if self.attempted != Some((format, scale)) {
++            self.attempted = Some((format, scale));
++            self.atlas = Atlas::new(host, format, scale, bindings);
++        }
++        if let Some(atlas) = &self.atlas {
++            atlas.copy(list, back, pos, control_hud::driving());
++        }
++    }
++}
++
++// Both layouts are uploaded once. Switching contexts selects rows from this
++// immutable buffer rather than repainting text or allocating during gameplay.
++struct Atlas {
++    buffer: ID3D12Resource,
++    footprint: D3D12_PLACED_SUBRESOURCE_FOOTPRINT,
++}
++
++impl Atlas {
++    fn new(host: &Host, format: DXGI_FORMAT, scale: u32, bindings: &[&[Hint]; 2]) -> Option<Self> {
++        let width = WIDTH * scale;
++        let height = 2 * HEIGHT * scale;
++        let pitch = (width * bpp(format)? as u32).next_multiple_of(256);
++        let image = paint(bindings).pack(scale, format, pitch as usize);
++        let (buffer, dst) = host.upload_buffer(image.len() as u64)?;
++        // SAFETY: The upload has the exact size of the packed atlas and is
++        // only written here, before any GPU command refers to it.
++        unsafe { std::ptr::copy_nonoverlapping(image.as_ptr(), dst, image.len()) };
++        let footprint = D3D12_PLACED_SUBRESOURCE_FOOTPRINT {
++            Offset: 0,
++            Footprint: D3D12_SUBRESOURCE_FOOTPRINT { Format: format, Width: width, Height: height, Depth: 1, RowPitch: pitch },
++        };
++        Some(Self { buffer, footprint })
++    }
++
++    fn copy(&self, list: &HostList, back: &ID3D12Resource, (x, y): (u32, u32), driving: bool) {
++        let height = self.footprint.Footprint.Height / 2;
++        let top = if driving { height } else { 0 };
++        let part = D3D12_BOX { left: 0, top, front: 0, right: self.footprint.Footprint.Width, bottom: top + height, back: 1 };
++        list.keep(&self.buffer);
++        // SAFETY: the upload buffer is in GENERIC_READ (including COPY_SOURCE).
++        // The caller's back buffer is in COPY_DEST, and origin checked its bounds.
++        unsafe {
++            let from = D3D12_TEXTURE_COPY_LOCATION {
++                pResource: std::mem::transmute_copy(&self.buffer),
++                Type: D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,
++                Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 { PlacedFootprint: self.footprint },
++            };
++            let to = D3D12_TEXTURE_COPY_LOCATION {
++                pResource: std::mem::transmute_copy(back),
++                Type: D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
++                Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 { SubresourceIndex: 0 },
++            };
++            list.list.CopyTextureRegion(&to, x, y, 0, &from, Some(&part));
++        }
++    }
++}
++
++fn origin(screen: (u32, u32), scale: u32, perf: Option<(u32, u32, u32, u32)>) -> Option<(u32, u32)> {
++    let (width, height) = (WIDTH * scale, HEIGHT * scale);
++    let gap = 18 * scale;
++    let x = screen.0.checked_sub(width + gap)?;
++    let mut y = screen.1.checked_sub(height + 80 * scale)?;
++    if let Some((px, py, pw, ph)) = perf
++        && x < px + pw && px < x + width && y < py + ph && py < y + height
++    {
++        y = py.checked_sub(height + gap)?;
++    }
++    Some((x, y))
++}
++
++fn paint(bindings: &[&[Hint]; 2]) -> Canvas {
++    let mut canvas = Canvas::new(WIDTH, 2 * HEIGHT, BG);
++    for (row, (&caption, hints)) in ["A PÉ", "NO CARRO"].iter().zip(bindings).enumerate() {
++        let top = row as u32 * HEIGHT;
++        canvas.border(0, top, WIDTH, HEIGHT, BAR_BG);
++        canvas.rect(1, top + 1, WIDTH - 2, 2, YELLOW);
++        canvas.text(10, top + 10, 1, WHITE, caption);
++        canvas.text(WIDTH - 22, top + 10, 1, MUTED, "F4");
++        for (i, hint) in hints.iter().take((COLS * 3) as usize).enumerate() {
++            let i = i as u32;
++            let x = 10 + (i % COLS) * COL_W;
++            let y = top + 23 + (i / COLS) * ROW_H;
++            canvas.text(x, y + 1, 1, WHITE, hint.action);
++            let key_width = 10 + 6 * hint.key.chars().count() as u32;
++            canvas.rect(x, y + 12, key_width, 15, BAR_BG);
++            canvas.text(x + 5, y + 16, 1, WHITE, hint.key);
++            draw_pad(&mut canvas, x + key_width + 6, y + 9, hint.pad);
++        }
++    }
++    canvas
++}
++
++fn draw_pad(canvas: &mut Canvas, x: u32, y: u32, pad: PadIcon) {
++    if let PadIcon::Label(label) = pad {
++        let width = 9 + 6 * label.chars().count() as u32;
++        canvas.border(x, y + 3, width, 15, MUTED);
++        if matches!(label, "←" | "→") {
++            let from_left = label == "→";
++            let tip = if from_left { x + 10 } else { x + 4 };
++            let flank = if from_left { tip - 2 } else { tip };
++            canvas.rect(x + 4, y + 10, 7, 1, WHITE);
++            canvas.rect(flank + 1, y + 9, 1, 1, WHITE);
++            canvas.rect(flank + 1, y + 11, 1, 1, WHITE);
++            canvas.rect(if from_left { tip - 2 } else { tip + 2 }, y + 8, 1, 1, WHITE);
++            canvas.rect(if from_left { tip - 2 } else { tip + 2 }, y + 12, 1, 1, WHITE);
++        } else {
++            canvas.text(x + 5, y + 7, 1, WHITE, label);
++        }
++        return;
++    }
++
++    const PIXELS: u32 = 20;
++    for yy in 0..PIXELS {
++        for xx in 0..PIXELS {
++            let mut channels = [0u16; 3];
++            for (ox, oy) in [(0.25, 0.25), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75)] {
++                let point = ((xx as f32 + ox) * 64.0 / PIXELS as f32, (yy as f32 + oy) * 64.0 / PIXELS as f32);
++                for (total, value) in channels.iter_mut().zip(face_color(pad, point)) {
++                    *total += u16::from(value);
++                }
++            }
++            canvas.rect(x + xx, y + yy, 1, 1, channels.map(|c| (c / 4) as u8));
++        }
++    }
++}
++
++fn face_color(pad: PadIcon, (x, y): (f32, f32)) -> [u8; 3] {
++    let dx = x - 32.0;
++    let dy = y - 32.0;
++    let radius_sq = dx * dx + dy * dy;
++    if radius_sq > 32.0 * 32.0 { return BG; }
++    if radius_sq > 29.5 * 29.5 { return [226, 229, 238]; }
++    let cross = (dx + dy).abs();
++    let reverse = (dx - dy).abs();
++    let triangle = [(32.0, 14.5), (47.5, 41.5), (16.5, 41.5)];
++    let middle_y = (14.5 + 41.5 + 41.5) / 3.0;
++    let inner_triangle = triangle.map(|(tx, ty)| (32.0 + (tx - 32.0) * 0.55, middle_y + (ty - middle_y) * 0.55));
++    match pad {
++        PadIcon::Cross if (cross <= 23.0 && reverse <= 3.677) || (reverse <= 23.0 && cross <= 3.677) => [104, 160, 255],
++        PadIcon::Circle if (10.0 * 10.0..=14.5 * 14.5).contains(&radius_sq) => [255, 92, 104],
++        PadIcon::Square if (8.6..=13.0).contains(&dx.abs().max(dy.abs())) => [255, 144, 212],
++        PadIcon::Triangle if in_triangle((x, y), triangle) && !in_triangle((x, y), inner_triangle) => [72, 214, 164],
++        _ => [28, 30, 42],
++    }
++}
++
++fn in_triangle((x, y): (f32, f32), points: [(f32, f32); 3]) -> bool {
++    (0..3).all(|i| {
++        let (ax, ay) = points[i];
++        let (bx, by) = points[(i + 1) % 3];
++        (bx - ax) * (y - ay) - (by - ay) * (x - ax) >= 0.0
++    })
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn both_control_layouts_fit_and_the_four_mandy_faces_are_visible() {
++        let foot = [Hint { action: "Pular", key: "Espaço", pad: PadIcon::Square }];
++        let car = [Hint { action: "Sair", key: "F", pad: PadIcon::Triangle }];
++        let image = paint(&[&foot, &car]);
++        assert_eq!((image.w, image.h), (WIDTH as usize, (2 * HEIGHT) as usize));
++        assert!(image.rgb[..(WIDTH * HEIGHT) as usize].contains(&[255, 144, 212]));
++        assert!(image.rgb[(WIDTH * HEIGHT) as usize..].contains(&[72, 214, 164]));
++        assert_eq!(face_color(PadIcon::Cross, (32.0, 32.0)), [104, 160, 255]);
++        assert_eq!(face_color(PadIcon::Circle, (44.0, 32.0)), [255, 92, 104]);
++        assert_eq!(origin((1920, 1080), 1, None), Some((1280, 870)));
++        assert_eq!(origin((500, 400), 1, None), None);
++        let (_, y) = origin((1920, 1080), 1, Some((1300, 900, 570, 120))).unwrap();
++        assert!(y + HEIGHT < 900);
++    }
++}
+diff --git a/crates/jaxe-gpu/src/lib.rs b/crates/jaxe-gpu/src/lib.rs
+index bd8bbc52e1d5d425e6402d2a04eaebe3292ff2ed..f3e6497464d578c8e7ab5055b8e53926a4e64f4b 100644
+--- a/crates/jaxe-gpu/src/lib.rs
++++ b/crates/jaxe-gpu/src/lib.rs
+@@ -31,6 +31,7 @@ mod capture;
+ #[cfg(windows)]
+ mod compose;
+ pub mod console;
++pub mod control_hud;
+ mod wc;
+ #[cfg(windows)]
+ mod mirror;
+diff --git a/crates/jaxe-gpu/src/pipeline/known.rs b/crates/jaxe-gpu/src/pipeline/known.rs
+index 9fefdd17d6ce14d679ff4210343dfebeccfe48a1..f2a4766c782e7990d164f8630d51e51715b16af0 100644
+--- a/crates/jaxe-gpu/src/pipeline/known.rs
++++ b/crates/jaxe-gpu/src/pipeline/known.rs
+@@ -139,8 +139,17 @@ pub fn flush() {
+ 
+ /// Gives the existing writer a short chance to save after the fatal GPU report.
+ pub fn flush_on_gpu_failure() {
++    request_flush(std::time::Duration::from_millis(250));
++}
++
++/// Saves the most recent pipeline records before the title ends the process.
++pub fn flush_on_exit() {
++    request_flush(std::time::Duration::from_secs(2));
++}
++
++fn request_flush(timeout: std::time::Duration) {
+     if let Some(Some(recorder)) = BOOK.get() {
+-        recorder.writer.request_flush(std::time::Duration::from_millis(250));
++        recorder.writer.request_flush(timeout);
+     }
+ }
+ 
+diff --git a/crates/jaxe-gpu/src/pipeline/make.rs b/crates/jaxe-gpu/src/pipeline/make.rs
+index dd0d3b11069fed79e40a26714a3cb666907b10c0..d6be1d25fffade592ebef8e218d19418bd6bde8d 100644
+--- a/crates/jaxe-gpu/src/pipeline/make.rs
++++ b/crates/jaxe-gpu/src/pipeline/make.rs
+@@ -42,6 +42,7 @@ pub(crate) struct Pending {
+     /// First 16 bytes of the BLAKE3 key (avoids hex-decoding in `known::note`).
+     key_bytes: [u8; 16],
+     used: AtomicBool,
++    prefetched: AtomicBool,
+     /// A pass over the screen ([`GraphicsState::screen_pass`]).
+     screen: bool,
+     /// A compute pipeline (never graphics): once-only compute passes such as
+@@ -89,6 +90,7 @@ impl Pending {
+             key: digest.to_hex()[..32].to_owned(),
+             key_bytes,
+             used: AtomicBool::new(false),
++            prefetched: AtomicBool::new(false),
+         }
+     }
+ 
+@@ -454,9 +456,12 @@ pub(crate) fn ready_state(p: &Arc<Pending>) -> ReadyState<'_> {
+     // on the next launch, even if this run never got to use it.
+     if !p.used.load(Ordering::Relaxed) && !p.used.swap(true, Ordering::Relaxed) {
+         super::library::note_used(&p.key);
++        if p.prefetched.load(Ordering::Acquire) {
++            tracing::debug!(key = p.key, ready = matches!(p.made.get(), Some(Some(_))), "first use of a prefetched pipeline");
++        }
+     }
+     if p.made.get().is_none() {
+-        start(p, REQUESTED);
++        start(p, REQUESTED, false);
+         wait(p, crate::frame::current());
+     }
+     match p.made.get() {
+@@ -486,12 +491,26 @@ pub(crate) fn now(p: &Arc<Pending>) -> bool {
+ /// At the title's creation of a pipeline: starts it at once if an earlier
+ /// run drew with it (during loading, so the world's first frames find it).
+ pub(crate) fn early(p: &Arc<Pending>) {
+-    if !p.shaders.is_empty() && super::library::wanted_early(&p.key) {
++    if p.shaders.is_empty() {
++        return;
++    }
++    if super::library::wanted_early(&p.key) {
+         super::library::EARLY.fetch_add(1, Ordering::Relaxed);
+-        start(p, EARLY);
++        start(p, EARLY, false);
++    } else if !p.compute && !p.screen && prefetch_new() && crate::frame::current() >= STARTUP_FRAMES && waiting() == 0 {
++        start(p, EARLY, true);
+     }
+ }
+ 
++const STARTUP_FRAMES: u64 = 180;
++
++/// Outside startup, an idle worker may begin one new geometry pipeline at creation.
++/// Keep the usual first-use promotion and the budgets for drawing and compute.
++fn prefetch_new() -> bool {
++    static ON: OnceLock<bool> = OnceLock::new();
++    *ON.get_or_init(|| std::env::var_os("JAXE_PIPELINE_PREFETCH_NEW").is_some_and(|v| v == "1"))
++}
++
+ /// Whether the frame's budget is one for all threads together: a thread
+ /// that waits takes what is left of it and gives back what it did not
+ /// use. Counted only when a wait had ended, the budget was one per thread:
+@@ -530,7 +549,7 @@ fn wait(p: &Pending, frame: u64) {
+     // shaders use a capped shared budget so a single slow shader compiles in the
+     // background without freezing gameplay for 5 seconds.
+     let critical_compute = compute
+-        && (frame < 180
++        && (frame < STARTUP_FRAMES
+             || p.shaders
+                 .iter()
+                 .any(|s| s.hash == "61e54e90adccaf6a"));
+@@ -586,8 +605,21 @@ fn wait(p: &Pending, frame: u64) {
+     }
+     drop(held);
+     WAITERS.fetch_sub(1, Ordering::AcqRel);
+-    let waited = started.elapsed().min(left);
++    let elapsed = started.elapsed();
++    let waited = elapsed.min(left);
+     waiting.end();
++    if elapsed >= Duration::from_millis(33) && crate::phase2_prof::on() {
++        let pass = if compute { "compute" } else if screen { "screen" } else { "graphics" };
++        tracing::info!(
++            target: "phase2_prof",
++            frame,
++            pipeline = %p.key,
++            pass,
++            ms = elapsed.as_secs_f64() * 1e3,
++            ready = matches!(p.made.get(), Some(Some(_))),
++            "PSO_WAIT"
++        );
++    }
+     if screen && waited > Duration::from_millis(500) {
+         tracing::info!(
+             ms = waited.as_millis() as u64,
+@@ -678,6 +710,16 @@ impl Queue {
+         self.push_as(p, priority, slow_limit() != usize::MAX && super::library::slow(&p.key))
+     }
+ 
++    /// `pending` includes work already claimed by a worker, not just queued entries.
++    fn prefetch(&mut self, p: &Arc<Pending>, pending: u64) -> Option<bool> {
++        if pending != 0 {
++            return None;
++        }
++        let queued = self.push(p, EARLY)?;
++        p.prefetched.store(true, Ordering::Release);
++        Some(queued)
++    }
++
+     fn push_as(&mut self, p: &Arc<Pending>, priority: u8, slow: bool) -> Option<bool> {
+         let prev = p.queue_state.load(Ordering::Relaxed);
+         if prev >= priority {
+@@ -729,12 +771,12 @@ static AVAILABLE_SCREEN: Condvar = Condvar::new();
+ 
+ /// Start or promote work for a draw without waiting behind the entire early
+ /// list. Queue changes and worker claims happen under the same lock.
+-fn start(p: &Arc<Pending>, priority: u8) {
++fn start(p: &Arc<Pending>, priority: u8, idle_only: bool) {
+     if p.queue_state.load(Ordering::Relaxed) >= priority {
+         return;
+     }
+     if !workers() {
+-        if p.queue_state.swap(MAKING, Ordering::Relaxed) == NOT_QUEUED {
++        if !idle_only && p.queue_state.swap(MAKING, Ordering::Relaxed) == NOT_QUEUED {
+             p.make();
+         }
+         return;
+@@ -742,7 +784,12 @@ fn start(p: &Arc<Pending>, priority: u8) {
+     let is_screen = priority == REQUESTED
+         && ((p.screen && !screen_budget().is_zero()) || (p.compute && !compute_budget().is_zero()));
+     let mut queue = QUEUE.lock().unwrap_or_else(|e| e.into_inner());
+-    if let Some(new) = queue.push(p, priority) {
++    let pushed = if idle_only {
++        queue.prefetch(p, WAITING.load(Ordering::Relaxed))
++    } else {
++        queue.push(p, priority)
++    };
++    if let Some(new) = pushed {
+         if new {
+             PEAK.fetch_max(WAITING.fetch_add(1, Ordering::Relaxed) + 1, Ordering::Relaxed);
+         }
+@@ -942,6 +989,21 @@ mod tests {
+         assert!(queue.pop(false, 1).is_none());
+     }
+ 
++    #[test]
++    fn prefetch_reserves_only_an_idle_worker_and_allows_promotion() {
++        let probe = Arc::new(Pending::new(Vec::new(), None));
++        let next = Arc::new(Pending::new(Vec::new(), None));
++        let mut queue = Queue::new();
++        assert_eq!(queue.prefetch(&probe, 1), None);
++        assert_eq!(queue.prefetch(&probe, 0), Some(true));
++        assert!(probe.prefetched.load(Ordering::Acquire));
++        assert_eq!(queue.push(&probe, REQUESTED), Some(false));
++        assert!(Arc::ptr_eq(&queue.pop(false, 1).unwrap(), &probe));
++        assert_eq!(queue.prefetch(&next, 1), None);
++        assert!(queue.pop(false, 1).is_none());
++        assert_eq!(queue.prefetch(&next, 0), Some(true));
++    }
++
+     #[test]
+     fn pipelines_known_to_take_long_leave_workers_for_the_others() {
+         let new = || Arc::new(Pending::new(Vec::new(), None));
+diff --git a/crates/jaxe-gpu/src/pool.rs b/crates/jaxe-gpu/src/pool.rs
+index c707ec2b53c8f1fbffbff7ea8ae3c509df312be4..6255e9e5163a2c70a0873dc1f9ff0c4ed2cfe05b 100644
+--- a/crates/jaxe-gpu/src/pool.rs
++++ b/crates/jaxe-gpu/src/pool.rs
+@@ -58,15 +58,42 @@ pub(crate) fn room(memory: Option<[u64; 4]>, host_pressure: bool) {
+     let limit = spares_for(memory, keep_textures, policy.pool_reclaim_percent, policy.pool_spare_kept);
+     SPARES.store(limit, Ordering::Relaxed);
+     let tick = now();
+-    if (residency || (reclaim_on() && limit < policy.pool_spare_kept))
+-        && let Ok(mut pool) = TEXTURES.try_lock()
+-    {
++    let release_unlocked = release_pool_unlocked();
++    if residency || (reclaim_on() && limit < policy.pool_spare_kept) {
++        sweep_idle(&TEXTURES, tick, || limit, release_unlocked);
++    }
++    sweep_idle(
++        &STAGING,
++        tick,
++        || staging_spares(limit, host_pressure, crate::residency::critical_commit()),
++        release_unlocked,
++    );
++}
++
++fn release_pool_unlocked() -> bool {
++    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *ON.get_or_init(|| crate::switch::on("JAXE_POOL_DROP_UNLOCKED"))
++}
++
++/// Detach idle blocks under the allocator lock. Release their D3D12 objects
++/// after unlocking, so the next allocation need not wait for the driver.
++/// See Darner #283.
++fn sweep_idle<B: Clone>(pool: &Mutex<Pool<B>>, tick: u64, limit: impl FnOnce() -> usize, release_unlocked: bool) {
++    let Ok(mut pool) = pool.try_lock() else { return };
++    let limit = limit();
++    if !release_unlocked {
+         pool.reclaim(tick, limit, true);
++        return;
+     }
+-    if let Ok(mut pool) = STAGING.try_lock() {
+-        let staging_limit = staging_spares(limit, host_pressure, crate::residency::critical_commit());
+-        pool.reclaim(tick, staging_limit, true);
++    let mut retired = Vec::new();
++    pool.reclaim_with(tick, limit, true, |block| retired.push(block));
++    drop(pool);
++    let blocks = retired.len();
++    if blocks == 0 {
++        return;
+     }
++    drop(retired);
++    tracing::debug!(blocks, "released idle backing outside the pool lock");
+ }
+ 
+ fn staging_spares(limit: usize, host_pressure: bool, critical_commit: bool) -> usize {
+@@ -405,6 +432,10 @@ impl<B: Clone> Pool<B> {
+     /// [`Pool::rested`] with at most `limit` empty blocks kept; `sweep`: the
+     /// empty blocks are looked at even if no piece came back.
+     fn reclaim(&mut self, now: u64, limit: usize, sweep: bool) {
++        self.reclaim_with(now, limit, sweep, drop);
++    }
++
++    fn reclaim_with(&mut self, now: u64, limit: usize, sweep: bool, mut retire: impl FnMut(Block<B>)) {
+         let mut any = false;
+         while let Some(&(ready, piece)) = self.resting.front()
+             && ready <= now
+@@ -425,8 +456,8 @@ impl<B: Clone> Pool<B> {
+             for block in &mut self.blocks {
+                 if block.as_ref().is_some_and(|b| b.free.whole(self.block)) {
+                     spare += 1;
+-                    if spare > most {
+-                        *block = None;
++                    if spare > most && let Some(backing) = block.take() {
++                        retire(backing);
+                     }
+                 }
+             }
+@@ -930,6 +961,34 @@ pub(crate) unsafe fn texture(
+ mod tests {
+     use super::*;
+ 
++    #[test]
++    fn idle_sweep_releases_backing_after_unlocking() {
++        use std::sync::{Arc, Weak, atomic::AtomicBool};
++
++        #[derive(Clone)]
++        struct BackingProbe {
++            pool: Weak<Mutex<Pool<BackingProbe>>>,
++            released: Arc<AtomicBool>,
++        }
++
++        impl Drop for BackingProbe {
++            fn drop(&mut self) {
++                if let Some(pool) = self.pool.upgrade() {
++                    assert!(pool.try_lock().is_ok(), "backing was released under the pool lock");
++                    self.released.store(true, Ordering::Relaxed);
++                }
++            }
++        }
++
++        let pool = Arc::new(Mutex::new(Pool::new(1)));
++        let released = Arc::new(AtomicBool::new(false));
++        let backing = BackingProbe { pool: Arc::downgrade(&pool), released: released.clone() };
++        pool.lock().unwrap().add(backing, 0);
++        sweep_idle(&pool, 0, || 0, true);
++        assert!(released.load(Ordering::Relaxed));
++        assert_eq!(pool.lock().unwrap().blocks(), 0);
++    }
++
+     #[test]
+     fn expiring_a_texture_does_not_remove_a_new_texture_at_the_same_address() {
+         let mut recent = RecentTextures::default();
+diff --git a/crates/jaxe-gpu/src/texture.rs b/crates/jaxe-gpu/src/texture.rs
+index cec694ac9f46f92826e0c0cdb3367ef996966d6a..d6aa1fd5d489c0135e32d5f85f3676b51295e289 100644
+--- a/crates/jaxe-gpu/src/texture.rs
++++ b/crates/jaxe-gpu/src/texture.rs
+@@ -99,14 +99,33 @@ struct Last {
+     asked: u64,
+     /// The last attempted conversion failed. A new upload must wait for a retry.
+     incomplete: bool,
+-    /// The frame a partly mapped texture was last read in.
+-    partial: Option<u64>,
++    /// When and how much of a partly mapped texture was last read.
++    partial: Option<PartialRead>,
+     /// Until this frame a guarded texture is hashed at every check: its
+     /// first checks, and after the hash found a change the guard had not
+     /// seen ([`hot_textures`]). 0: not checked under the guard yet.
+     hot_until: u64,
+ }
+ 
++#[derive(Clone, Copy)]
++struct PartialRead {
++    frame: u64,
++    mapped_bytes: Option<u64>,
++}
++
++impl PartialRead {
++    fn due_after(self, previous: Self, early: bool) -> bool {
++        let frames = self.frame.saturating_sub(previous.frame);
++        frames >= 30
++            || (early && frames > 0 && self.mapped_bytes.is_some_and(|bytes| bytes > previous.mapped_bytes.unwrap_or(0)))
++    }
++}
++
++fn refresh_mapped_early() -> bool {
++    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *ON.get_or_init(|| crate::switch::on("JAXE_TEXTURE_REFRESH_MAPPED"))
++}
++
+ impl Last {
+     /// True when this call produced a new complete staging image.
+     /// Write-watched memory has no digest and always converts when due.
+@@ -124,14 +143,19 @@ impl Last {
+         true
+     }
+ 
++    fn has_texels(&self) -> bool {
++        !self.incomplete && self.hash.is_some()
++    }
++
+     /// Claims an upload for the prelude only when the last conversion finished.
+     fn claim(
+         &self,
+         uploaded: &std::sync::atomic::AtomicBool,
+         dirty: &std::sync::atomic::AtomicBool,
++        require_texels: bool,
+     ) -> Option<bool> {
+         use std::sync::atomic::Ordering::AcqRel;
+-        if self.incomplete {
++        if self.incomplete || (require_texels && !self.has_texels()) {
+             return None;
+         }
+         let was_uploaded = uploaded.swap(true, AcqRel);
+@@ -928,8 +952,10 @@ impl PreludeUpload {
+     /// list's prelude must record `CopyTextureRegion` into `self.copy.texture`.
+     pub(crate) fn finish_refresh(&self) -> Option<bool> {
+         use std::sync::atomic::Ordering::Relaxed;
++        static REQUIRE_TEXELS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++        let require_texels = *REQUIRE_TEXELS.get_or_init(|| std::env::var_os("JAXE_TEXTURE_UPLOAD_READY").is_some_and(|v| v == "1"));
+         let last = self.staging.last.lock().unwrap_or_else(|e| e.into_inner());
+-        let Some(first_upload) = last.claim(&self.staging.uploaded, &self.staging.dirty) else {
++        let Some(first_upload) = last.claim(&self.staging.uploaded, &self.staging.dirty, require_texels) else {
+             #[cfg(feature = "diagnostics")]
+             crate::copystat::add(crate::copystat::C::TexSkipped, 1);
+             return None;
+@@ -1412,19 +1438,20 @@ impl Staging {
+         } else {
+             waited(2, crate::watch::title_memory_reading)
+         };
+-        if !committed(self.memory, size) {
++        let (complete, mapped_bytes) = commit_status(self.memory, size);
++        if !complete {
+             // Partly mapped: a streamed texture with only some mips' pages
+             // there, the usual state while it streams in. Read through the
+             // copy, which stands unmapped pages (zeros), and upload what
+             // is there; nothing at all mapped changes nothing.
+-            // shortcut: read again at most every 30 frames (reading around
+-            // unmapped pages is slow, and nothing tells us when pages
+-            // arrive): a mip that streams in shows up to 30 frames late.
+-            let frame = crate::frame::current();
+-            if last.partial.is_some_and(|at| frame < at + 30) {
++            // Keep the periodic retry for memory we cannot track. Tracked
++            // views may bring new mips while the rest is still streaming.
++            let read = PartialRead { frame: crate::frame::current(), mapped_bytes };
++            let early = refresh_mapped_early() && !crate::residency::pressured();
++            if last.partial.is_some_and(|previous| !read.due_after(previous, early)) {
+                 return 0;
+             }
+-            last.partial = Some(frame);
++            last.partial = Some(read);
+             #[cfg(feature = "diagnostics")]
+             crate::copystat::add(crate::copystat::C::TexHashed, size as u64);
+             let changed = with_read(size, |read| {
+@@ -1520,7 +1547,7 @@ impl Staging {
+             }
+             got
+         });
+-        last.partial = Some(crate::frame::current());
++        last.partial = Some(PartialRead { frame: crate::frame::current(), mapped_bytes: Some(there) });
+         UNLOCKED[2].fetch_add(1, Relaxed);
+         if got < there.max(self.expected.load(Relaxed)) {
+             UNLOCKED[3].fetch_add(1, Relaxed);
+@@ -1780,19 +1807,24 @@ fn mapped_by_views() -> bool {
+ /// Whether `[at, at + len)` is committed memory (streamed textures may be
+ /// unmapped until their pages arrive).
+ pub(crate) fn committed(at: *const u8, len: usize) -> bool {
++    commit_status(at, len).0
++}
++
++/// Whether every byte is mapped, and the covered bytes if the view table knows.
++fn commit_status(at: *const u8, len: usize) -> (bool, Option<u64>) {
+     if len == 0 {
+-        return true;
++        return (true, None);
+     }
+     if by_query() {
+-        return committed_by_query(at, len);
++        return (committed_by_query(at, len), None);
+     }
+     if mapped_by_views()
+         && let Some(there) = crate::inplace::shown_bytes(at as usize, len)
+     {
+-        return there == len as u64;
++        return (there == len as u64, Some(there));
+     }
+     let (there, of) = readable(at as usize, len, true);
+-    there == of
++    (there == of, None)
+ }
+ 
+ /// Whether the two questions above and below are put to `VirtualQuery`, as
+@@ -2202,7 +2234,7 @@ mod title_memory_tests {
+ 
+ #[cfg(test)]
+ mod detile_retry {
+-    use super::{DetilePart, Last, detile_parts, digest};
++    use super::{DetilePart, Last, PartialRead, detile_parts, digest};
+     use jaxe_formats::texture::{Desc, Dimension, Error, Layout, Swizzle};
+ 
+     fn layout() -> Layout {
+@@ -2309,49 +2341,80 @@ mod detile_retry {
+         let dirty = AtomicBool::new(true);
+         assert!(!last.convert(None, || false));
+         assert_eq!(last.asked, 0);
+-        assert_eq!(last.claim(&uploaded, &dirty), None);
++        assert_eq!(last.claim(&uploaded, &dirty, true), None);
+         assert!(!uploaded.load(Relaxed));
+         assert!(dirty.load(Relaxed));
+ 
+-        assert!(last.convert(None, || true));
+-        assert_eq!(last.claim(&uploaded, &dirty), Some(true));
+-        assert_eq!(last.claim(&uploaded, &dirty), None);
++        assert!(last.convert(Some(digest(b"ready")), || true));
++        assert_eq!(last.claim(&uploaded, &dirty, true), Some(true));
++        assert_eq!(last.claim(&uploaded, &dirty, true), None);
++    }
++
++    #[test]
++    fn missing_streamed_texels_do_not_mark_an_empty_upload_as_complete() {
++        use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
++
++        let mut last = Last::default();
++        let uploaded = AtomicBool::new(false);
++        let dirty = AtomicBool::new(true);
++        assert_eq!(last.claim(&uploaded, &dirty, true), None);
++        assert!(!uploaded.load(Relaxed));
++        assert!(dirty.load(Relaxed));
++
++        assert!(last.convert(Some(digest(b"mapped mip")), || true));
++        assert_eq!(last.claim(&uploaded, &dirty, true), Some(true));
++        assert_eq!(last.claim(&uploaded, &dirty, true), None);
++    }
++
++    #[test]
++    fn reevaluates_partial_textures_when_more_mip_pages_are_mapped() {
++        let read = |frame, mapped_bytes| PartialRead { frame, mapped_bytes };
++        let previous = read(100, Some(64 << 10));
++        assert!(!read(100, Some(128 << 10)).due_after(previous, true));
++        assert!(read(101, Some(128 << 10)).due_after(previous, true));
++        assert!(!read(101, Some(128 << 10)).due_after(previous, false));
++        assert!(!read(101, Some(64 << 10)).due_after(previous, true));
++        assert!(!read(101, Some(32 << 10)).due_after(previous, true));
++        assert!(!read(129, None).due_after(previous, true));
++        assert!(read(130, None).due_after(previous, false));
+     }
+ }
+ 
+ #[cfg(test)]
+ mod prelude_upload_tests {
+-    use super::Last;
++    use super::{Last, digest};
+     use std::sync::atomic::{AtomicBool, Ordering::Release};
+ 
+     #[test]
+     fn first_upload_clean_skip_and_immediate_same_frame_reupload() {
+-        let last = Last::default();
++        let mut last = Last::default();
++        assert!(last.convert(Some(digest(b"staged frame")), || true));
+         let uploaded = AtomicBool::new(false);
+         let dirty = AtomicBool::new(true);
+ 
+         // Frame 1: first upload runs after refresh() detiled into staging.
+-        assert_eq!(last.claim(&uploaded, &dirty), Some(true));
++        assert_eq!(last.claim(&uploaded, &dirty, true), Some(true));
+         // Second list in the same submission skips redundant copy.
+-        assert_eq!(last.claim(&uploaded, &dirty), None);
++        assert_eq!(last.claim(&uploaded, &dirty, true), None);
+ 
+         // Frame 2: texture unchanged — refresh() does not detile, prelude skips.
+-        assert_eq!(last.claim(&uploaded, &dirty), None);
++        assert_eq!(last.claim(&uploaded, &dirty, true), None);
+ 
+         // Frame 3: texture changed — refresh()/detile() runs BEFORE claim_upload,
+         // so upload is claimed on the exact same frame (0 frames late).
+         dirty.store(true, Release);
+-        assert_eq!(last.claim(&uploaded, &dirty), Some(false));
++        assert_eq!(last.claim(&uploaded, &dirty, true), Some(false));
+ 
+         // Frame 4: consecutive change (e.g. refresh_front() on every frame)
+         // must also upload immediately, never alternating upload/skip.
+         dirty.store(true, Release);
+-        assert_eq!(last.claim(&uploaded, &dirty), Some(false));
++        assert_eq!(last.claim(&uploaded, &dirty, true), Some(false));
+     }
+ 
+     #[test]
+     fn three_buffer_ring_never_displays_stale_frame() {
+-        let last = Last::default();
++        let mut last = Last::default();
++        assert!(last.convert(Some(digest(b"staged frame")), || true));
+         let ring: [(AtomicBool, AtomicBool); 3] =
+             std::array::from_fn(|_| (AtomicBool::new(false), AtomicBool::new(true)));
+         let mut gpu_frame = [0u32; 3];
+@@ -2378,7 +2441,7 @@ mod prelude_upload_tests {
+             if changed {
+                 dirty.store(true, Release);
+             }
+-            if last.claim(uploaded, dirty).is_some() {
++            if last.claim(uploaded, dirty, true).is_some() {
+                 gpu_frame[slot] = video_frame;
+             }
+             assert_eq!(
+@@ -2640,6 +2703,16 @@ mod allocation_costs {
+             assert!(super::committed(at as *const u8, 2 * BLOCK));
+             assert!(super::committed((at + 1024) as *const u8, BLOCK));
+             assert!(!super::committed(at as *const u8, 3 * BLOCK));
++            let (_, before) = super::commit_status(at as *const u8, 4 * BLOCK);
++            assert_eq!(before, Some((2 * BLOCK) as u64));
++            crate::title_memory_view(at + 2 * BLOCK, BLOCK, 0x4242, (2 * BLOCK) as u64);
++            let (complete, after) = super::commit_status(at as *const u8, 4 * BLOCK);
++            assert!(!complete);
++            assert_eq!(after, Some((3 * BLOCK) as u64));
++            let previous = super::PartialRead { frame: 10, mapped_bytes: before };
++            let updated = super::PartialRead { frame: 11, mapped_bytes: after };
++            assert!(updated.due_after(previous, true));
++            crate::watch::title_memory_unmapping(at + 2 * BLOCK, BLOCK);
+         }
+         crate::watch::title_memory_unmapping(at, 2 * BLOCK);
+     }
+diff --git a/crates/jaxe-gpu/src/texture/ahead.rs b/crates/jaxe-gpu/src/texture/ahead.rs
+index 945f2c06d3cc5ac5444038261f64802f2ca712aa..877a137af345f63c51397f9c2f7a5946a7330872 100644
+--- a/crates/jaxe-gpu/src/texture/ahead.rs
++++ b/crates/jaxe-gpu/src/texture/ahead.rs
+@@ -326,7 +326,7 @@ impl Worker {
+                 // unlocked read missed remapped pages or read all zeros) as
+                 // failed so we never upload uninitialized/zero texels and mark
+                 // the texture done.
+-                last.incomplete || last.hash.is_none()
++                !last.has_texels()
+             }).collect();
+             if !failed.is_empty() {
+                 finish(failed, false);
+diff --git a/crates/jaxe-hle/src/modules/gameinput.rs b/crates/jaxe-hle/src/modules/gameinput.rs
+index 1dd7b1d3ea2f43ac8a58cccb5221f5f9aef06725..8cfb1b063a952e088a6951861fb09df971308e82 100644
+--- a/crates/jaxe-hle/src/modules/gameinput.rs
++++ b/crates/jaxe-hle/src/modules/gameinput.rs
+@@ -22,6 +22,8 @@ use crate::{HleExport, HleModule};
+ 
+ #[cfg(any(windows, test))]
+ mod hid;
++mod control_hints;
++mod vehicle;
+ 
+ /// The documented errors.
+ pub const DEVICE_DISCONNECTED: HRESULT = 0x838A_0001_u32 as i32;
+@@ -87,26 +89,17 @@ const FALLBACK_BUTTONS: [(u8, u32); 14] = [
+ /// mouse look (toggled with F2 or `` ` `` / `~`) plus I/J/K/L fallback;
+ /// triggers come from LMB (RT) and RMB (LT). `Host::keys()` reports specific
+ /// left/right modifiers (`0xA0..=0xA5`) rather than generic `0x10..=0x12`.
+-const PC_BUTTONS: [(u8, u32); 26] = [
++const PC_BUTTONS: [(u8, u32); 17] = [
+     (0x1B, MENU),           // Esc (also unlocks mouse look)
+     (b'P', MENU),           // Pause / Map
+     (b'V', VIEW),           // Change camera perspective
+-    (0xA0, A),              // Left Shift: Sprint
+-    (0xA1, A),              // Right Shift: Sprint
+     (0x0D, A),              // Enter: Confirm (menus)
+-    (0x20, X),              // Space: Jump / Climb / Vault
+-    (b'X', X),              // X fallback
+     (b'R', B),              // Reload / Melee
+     (0x08, B),              // Backspace: Back / Cancel (menus)
+     (b'F', Y),              // Enter / Exit vehicle
+     (0x09, LEFT_SHOULDER),  // Tab: Weapon wheel (LB)
+-    (b'Q', RIGHT_SHOULDER), // Q: Take cover / Handbrake (RB)
+-    (0xA2, LEFT_STICK),     // Left Ctrl: Crouch / Stealth / Horn (L3)
+-    (0xA3, LEFT_STICK),     // Right Ctrl: Crouch / Stealth / Horn (L3)
+     (b'C', RIGHT_STICK),    // C: Look behind / Special (R3)
+     (0x14, RIGHT_STICK),    // Caps Lock: Special (R3)
+-    (b'H', RIGHT_STICK),    // H fallback (R3)
+-    (b'E', RIGHT),          // E: Interact / Talk (D-pad Right)
+     (0x27, RIGHT),          // Right arrow (D-pad Right)
+     (0x26, UP),             // Up arrow: Phone (D-pad Up)
+     (b'M', UP),             // M: Phone / Menu (D-pad Up)
+@@ -140,12 +133,17 @@ fn parse_env_flag(value: &str) -> bool {
+ 
+ /// PC-style keyboard + mouse stand-in pad (`JAXE_KBM_PC=1`).
+ /// Off by default so the existing keyboard table and tests stay unchanged.
+-fn pc_kbm() -> bool {
++pub fn pc_kbm() -> bool {
+     static ENABLED: LazyLock<bool> =
+         LazyLock::new(|| std::env::var("JAXE_KBM_PC").is_ok_and(|v| parse_env_flag(&v)));
+     *ENABLED
+ }
+ 
++#[cfg(windows)]
++pub fn use_title_vehicle_reference(address: usize) {
++    vehicle::install(address);
++}
++
+ /// Mouse-look sensitivity multiplier for `JAXE_KBM_PC=1`
+ /// (`JAXE_MOUSE_SENS`, default `2.0`: players found 1 slow).
+ #[cfg(windows)]
+@@ -192,12 +190,30 @@ impl MouseLook {
+     }
+ 
+     fn step(&mut self, dx: i32, dy: i32, dt: Duration, sens: f32, invert_y: bool) -> (f32, f32) {
++        static DIRECT: LazyLock<bool> =
++            LazyLock::new(|| std::env::var("JAXE_MOUSE_DIRECT").is_ok_and(|v| parse_env_flag(&v)));
++        self.step_filtered(dx, dy, dt, sens, invert_y, *DIRECT)
++    }
++
++    fn step_filtered(
++        &mut self, dx: i32, dy: i32, dt: Duration, sens: f32, invert_y: bool, direct: bool,
++    ) -> (f32, f32) {
+         let dt_secs = dt.as_secs_f32().clamp(0.001, 0.25);
+         let decay = 0.5_f32.powf(dt_secs / Self::HALF_LIFE_SECS);
+         let scale = Self::BASE_SENS * sens;
+         let y_sign = if invert_y { 1.0 } else { -1.0 };
+-        self.vx = (self.vx * decay + dx as f32 * scale).clamp(-1.0, 1.0);
+-        self.vy = (self.vy * decay + dy as f32 * scale * y_sign).clamp(-1.0, 1.0);
++        let x = dx as f32 * scale;
++        let y = dy as f32 * scale * y_sign;
++        // Preserve the short carry for sparse frames, but reverse an axis
++        // immediately when the user actually changes direction.
++        if direct && self.vx * x < 0.0 {
++            self.vx = 0.0;
++        }
++        if direct && self.vy * y < 0.0 {
++            self.vy = 0.0;
++        }
++        self.vx = (self.vx * decay + x).clamp(-1.0, 1.0);
++        self.vy = (self.vy * decay + y).clamp(-1.0, 1.0);
+         // Only snap tiny residual decay to zero at rest so low-sensitivity
+         // 1-pixel movements are never dropped.
+         if dx == 0 && self.vx.abs() < Self::DEADZONE {
+@@ -290,11 +306,11 @@ trait Source: Send {
+ }
+ 
+ fn fallback(keys: &[KeyState]) -> PadState {
+-    fallback_for(keys, pc_kbm())
++    fallback_for(keys, pc_kbm(), false)
+ }
+ 
+-fn fallback_for(keys: &[KeyState], pc_mode: bool) -> PadState {
+-    let on = |vk: u8| {
++fn fallback_for(keys: &[KeyState], pc_mode: bool, in_vehicle: bool) -> PadState {
++    let on = |vk: u8| -> f32 {
+         if keys.iter().any(|k| k.virtual_key == vk) {
+             1.0
+         } else {
+@@ -302,15 +318,41 @@ fn fallback_for(keys: &[KeyState], pc_mode: bool) -> PadState {
+         }
+     };
+     let table: &[(u8, u32)] = if pc_mode { &PC_BUTTONS } else { &FALLBACK_BUTTONS };
++    let mut buttons = table
++        .iter()
++        .filter(|(vk, _)| on(*vk) != 0.0)
++        .fold(0, |all, (_, bit)| all | bit);
++    if pc_mode {
++        for (key, on_foot, driving) in [
++            (0x20, X, A),                       // Space: jump or handbrake.
++            (b'E', RIGHT, LEFT_STICK),          // E: interact or horn.
++            (b'Q', RIGHT_SHOULDER, LEFT),       // Q: cover or radio menu.
++            (b'H', RIGHT_STICK, B),             // H: headlights.
++            (b'X', X, B),                       // X: duck while driving.
++            (0xA0, A, 0),                       // Shift: sprint or lean.
++            (0xA1, A, 0),
++            (0xA2, LEFT_STICK, 0),              // Ctrl: crouch or lean.
++            (0xA3, LEFT_STICK, 0),
++        ] {
++            if on(key) != 0.0 {
++                buttons |= if in_vehicle { driving } else { on_foot };
++            }
++        }
++    }
++    let driving = pc_mode && in_vehicle;
++    let steer_right = on(b'D').max(if driving { on(0x66) } else { 0.0 });
++    let steer_left = on(b'A').max(if driving { on(0x64) } else { 0.0 });
++    let left_y = if driving {
++        on(0xA0).max(on(0xA1)).max(on(0x68)) - on(0xA2).max(on(0xA3)).max(on(0x65))
++    } else {
++        on(b'W') - on(b'S')
++    };
+     PadState {
+-        buttons: table
+-            .iter()
+-            .filter(|(vk, _)| on(*vk) != 0.0)
+-            .fold(0, |all, (_, bit)| all | bit),
+-        left_trigger: if pc_mode { 0.0 } else { on(b'Z') },
+-        right_trigger: if pc_mode { 0.0 } else { on(b'C') },
+-        left_x: on(b'D') - on(b'A'),
+-        left_y: on(b'W') - on(b'S'),
++        buttons,
++        left_trigger: if driving { on(b'S') } else if pc_mode { 0.0 } else { on(b'Z') },
++        right_trigger: if driving { on(b'W') } else if pc_mode { 0.0 } else { on(b'C') },
++        left_x: steer_right - steer_left,
++        left_y,
+         right_x: on(b'L') - on(b'J'),
+         right_y: on(b'I') - on(b'K'),
+     }
+@@ -549,6 +591,7 @@ struct State {
+     /// PC keyboard and mouse: whether the player is taken to be in a vehicle
+     /// ([`in_car`]), and whether F was down at the last poll.
+     car: (bool, bool),
++    vehicle: vehicle::VehicleContext,
+ }
+ 
+ /// A pad input named in `JAXE_CAR_AIM` / `JAXE_CAR_FIRE`: a button
+@@ -593,38 +636,40 @@ fn wheel_open() -> bool {
+     at != 0 && (START.elapsed().as_millis() as u64 + 1).saturating_sub(at) < WHEEL_OPEN_MS
+ }
+ 
+-/// PC keyboard and mouse in a vehicle (`JAXE_KBM_PC=1`). Nothing tells us
+-/// whether the player sits in one, so F (enter / exit) flips it. In a
+-/// vehicle W and S are gas and brake / reverse (RT, LT) besides the stick;
+-/// the right mouse button held aims (`JAXE_CAR_AIM`, default RB: LB is
+-/// the weapon wheel), and the left one fires while aiming
+-/// (`JAXE_CAR_FIRE`, default RT). Returns the pad and the new `car` state.
+-fn in_car(keys: &[KeyState], mouse: PadState, car: (bool, bool)) -> (PadState, PadState, (bool, bool)) {
+-    in_car_with(keys, mouse, car, car_input("JAXE_CAR_AIM", RIGHT_SHOULDER), car_input("JAXE_CAR_FIRE", u32::MAX - 1))
++/// Choose the keyboard map from the title's vehicle reference, or use F
++/// when that information is unavailable for the current title.
++fn in_car(
++    keys: &[KeyState],
++    mouse: PadState,
++    car: (bool, bool),
++    measured: Option<bool>,
++) -> (PadState, PadState, (bool, bool)) {
++    static MOUSE: LazyLock<(u32, u32)> =
++        LazyLock::new(|| (car_input("JAXE_CAR_AIM", 0), car_input("JAXE_CAR_FIRE", RIGHT_SHOULDER)));
++    let (aim, fire) = *MOUSE;
++    in_car_with(keys, mouse, car, measured, aim, fire)
+ }
+ 
+ fn in_car_with(
+     keys: &[KeyState],
+     mouse: PadState,
+     car: (bool, bool),
++    measured: Option<bool>,
+     aim_with: u32,
+     fire_with: u32,
+ ) -> (PadState, PadState, (bool, bool)) {
+-    let down = |vk: u8| keys.iter().any(|k| k.virtual_key == vk);
+-    let f = down(b'F');
+-    let inside = if f && !car.1 { !car.0 } else { car.0 };
+-    let mut pad = fallback(keys);
++    let f = keys.iter().any(|key| key.virtual_key == b'F');
++    let inside = measured.unwrap_or_else(|| if f && !car.1 { !car.0 } else { car.0 });
++    let pad = fallback_for(keys, true, inside);
+     let mut mouse = mouse;
+     if inside {
+         let (aim, fire) = (mouse.left_trigger > 0.0, mouse.right_trigger > 0.0);
+-        pad.right_trigger = if down(b'W') { 1.0 } else { 0.0 };
+-        pad.left_trigger = if down(b'S') { 1.0 } else { 0.0 };
+         (mouse.left_trigger, mouse.right_trigger) = (0.0, 0.0);
+         if aim {
+             press(&mut mouse, aim_with);
+-            if fire {
+-                press(&mut mouse, fire_with);
+-            }
++        }
++        if fire && (aim || aim_with == 0) {
++            press(&mut mouse, fire_with);
+         }
+     }
+     (pad, mouse, (inside, f))
+@@ -676,6 +721,7 @@ impl Hub {
+                 pending: Vec::new(),
+                 running: Vec::new(),
+                 car: (false, false),
++                vehicle: Default::default(),
+             }),
+             returned: Condvar::new(),
+         }));
+@@ -691,6 +737,9 @@ impl Hub {
+ 
+     /// A hub over the host's input, polled from now on.
+     fn start(source: Box<dyn Source>) -> &'static Hub {
++        if pc_kbm() {
++            control_hints::register();
++        }
+         let hub = Hub::new(source, one_pad());
+         hub.poll();
+         std::thread::spawn(move || {
+@@ -769,9 +818,12 @@ impl State {
+         let now = now();
+         let mut events = std::mem::take(&mut self.pending);
+         let stand_in = if pc_kbm() {
+-            let (pad, mouse, car) = in_car(&keys, mouse, self.car);
++            let measured = self.vehicle.sample(now);
++            let (pad, mouse, car) = in_car(&keys, mouse, self.car, measured);
+             if car.0 != self.car.0 {
+-                tracing::info!(in_vehicle = car.0, "keyboard: F, vehicle keys {}", if car.0 { "on" } else { "off" });
++                jaxe_gpu::control_hud::set_driving(car.0);
++                let source = if measured.is_some() { "title" } else { "F" };
++                tracing::info!(in_vehicle = car.0, source, "keyboard vehicle mode changed");
+             }
+             self.car = car;
+             merged(pad, mouse)
+@@ -2320,24 +2372,66 @@ mod tests {
+             ..Default::default()
+         };
+         // On foot: W is the stick only; mouse buttons stay triggers.
+-        let (pad, m, car) = in_car(&[key(b'W')], mouse(true, true), (false, false));
++        let (pad, m, car) = in_car(&[key(b'W')], mouse(true, true), (false, false), None);
+         assert_eq!((pad.right_trigger, pad.left_y, m.left_trigger, car), (0.0, 1.0, 1.0, (false, false)));
+         // F pressed: in; held F does not flip back.
+-        let (_, _, car) = in_car(&[key(b'F')], mouse(false, false), car);
++        let (_, _, car) = in_car(&[key(b'F')], mouse(false, false), car, None);
+         assert_eq!(car, (true, true));
+-        let (_, _, car) = in_car(&[key(b'F')], mouse(false, false), car);
++        let (_, _, car) = in_car(&[key(b'F')], mouse(false, false), car, None);
+         assert_eq!(car, (true, true));
+         // In: W gas, S brake; right button held aims (RB), left fires (RT) only while aiming.
+-        let go = |k: &[KeyState], m, c| in_car_with(k, m, c, RIGHT_SHOULDER, u32::MAX - 1);
++        let go = |k: &[KeyState], m, c| in_car_with(k, m, c, None, RIGHT_SHOULDER, u32::MAX - 1);
+         let (pad, m, car) = go(&[key(b'W')], mouse(false, true), car);
+         assert_eq!((pad.right_trigger, pad.left_trigger, m.right_trigger, m.buttons), (1.0, 0.0, 0.0, 0));
+         let (pad, m, car) = go(&[key(b'S')], mouse(true, false), car);
+         assert_eq!((pad.left_trigger, m.left_trigger, m.right_trigger, m.buttons), (1.0, 0.0, 0.0, RIGHT_SHOULDER));
+         let (_, m, car) = go(&[], mouse(true, true), car);
+         assert_eq!((m.right_trigger, m.buttons), (1.0, RIGHT_SHOULDER));
++        let (pad, _, car) = go(&[key(0x20), key(b'E')], mouse(false, false), car);
++        assert_eq!(pad.buttons, A | LEFT_STICK);
++        let (pad, _, car) = go(&[key(b'X'), key(0x27)], mouse(false, false), car);
++        assert_eq!(pad.buttons, B | RIGHT);
+         // F again: out.
+         let (_, _, car) = go(&[key(b'F')], mouse(false, false), car);
+         assert_eq!(car.0, false);
++        let (pad, _, _) = go(&[key(0x20), key(b'E')], mouse(false, false), car);
++        assert_eq!(pad.buttons, X | RIGHT);
++    }
++
++    #[test]
++    fn measured_vehicle_state_overrides_an_unsuccessful_f_press() {
++        let keys = [key(b'F'), key(b'W'), key(b'D')];
++        let (on_foot, _, _) = in_car(&keys, PadState::default(), (false, false), Some(false));
++        assert_eq!((on_foot.left_y, on_foot.right_trigger, on_foot.buttons), (1.0, 0.0, Y));
++
++        let (driving, mouse, mode) = in_car_with(
++            &[key(b'W'), key(b'D'), key(0x20), key(b'E')],
++            PadState { right_trigger: 1.0, ..Default::default() },
++            (false, false),
++            Some(true),
++            0,
++            RIGHT_SHOULDER,
++        );
++        assert_eq!(mode, (true, false));
++        assert_eq!((driving.left_x, driving.left_y, driving.right_trigger), (1.0, 0.0, 1.0));
++        assert_eq!(driving.buttons, A | LEFT_STICK);
++        assert_eq!((mouse.right_trigger, mouse.buttons), (0.0, RIGHT_SHOULDER));
++    }
++
++    #[test]
++    fn mouse_reverses_on_the_first_sample_and_keeps_motion_on_the_other_axis() {
++        let mut control = MouseLook::default();
++        let mut direct = MouseLook::default();
++        assert_eq!(
++            control.step_filtered(40, -16, POLL, 1.0, false, false),
++            direct.step_filtered(40, -16, POLL, 1.0, false, true),
++        );
++        let (old_x, old_y) = control.step_filtered(-1, 0, POLL, 1.0, false, false);
++        let (new_x, new_y) = direct.step_filtered(-1, 0, POLL, 1.0, false, true);
++        assert!(old_x > 0.0 && new_x < 0.0);
++        assert_eq!(old_y, new_y);
++        let (_, y) = direct.step_filtered(0, 1, POLL, 1.0, false, true);
++        assert!(y < 0.0);
+     }
+ 
+     #[test]
+@@ -2357,7 +2451,7 @@ mod tests {
+             key(b'V'), // V -> View (Camera)
+             key(0x1B), // Esc -> Menu
+         ];
+-        let mapped = fallback_for(&keys, true);
++        let mapped = fallback_for(&keys, true, false);
+         assert_eq!(
+             mapped.buttons,
+             A | X
+diff --git a/crates/jaxe-hle/src/modules/gameinput/control_hints.rs b/crates/jaxe-hle/src/modules/gameinput/control_hints.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..aa2638336117d2001653b3655f7db30fd04c560a
+--- /dev/null
++++ b/crates/jaxe-hle/src/modules/gameinput/control_hints.rs
+@@ -0,0 +1,86 @@
++use jaxe_gpu::control_hud::PadIcon::{self, Circle, Cross, Label, Square, Triangle};
++use jaxe_gpu::control_hud::{self, Hint};
++
++const fn hint(action: &'static str, key: &'static str, pad: PadIcon) -> Hint {
++    Hint { action, key, pad }
++}
++
++// These actions use the PC fallback pad in gameinput.rs. The paired caps
++// show the preferred key and the corresponding button on a standard pad.
++const ON_FOOT: &[Hint] = &[
++    hint("Mover", "WASD", Label("L")),
++    hint("Câmera", "Mouse", Label("R")),
++    hint("Correr", "Shift", Cross),
++    hint("Pular", "Espaço", Square),
++    hint("Recarregar", "R", Circle),
++    hint("Entrar", "F", Triangle),
++    hint("Armas", "Tab", Label("L1")),
++    hint("Interagir", "E", Label("→")),
++    hint("Mirar", "Mouse 2", Label("L2")),
++    hint("Atirar", "Mouse 1", Label("R2")),
++    hint("Cobertura", "Q", Label("R1")),
++    hint("Agachar", "Ctrl", Label("L3")),
++];
++
++const DRIVING: &[Hint] = &[
++    hint("Virar", "A/D", Label("L")),
++    hint("Câmera", "Mouse", Label("R")),
++    hint("Acelerar", "W", Label("R2")),
++    hint("Frear / ré", "S", Label("L2")),
++    hint("Freio de mão", "Espaço", Cross),
++    hint("Sair", "F", Triangle),
++    hint("Buzina", "E", Label("L3")),
++    hint("Farol", "H", Circle),
++    hint("Rádio", "Q", Label("←")),
++    hint("Abaixar", "X", Circle),
++    hint("Visão", "V", Label("TOQUE")),
++    hint("Olhar atrás", "C", Label("R3")),
++];
++
++pub(super) fn register() {
++    control_hud::register(ON_FOOT, DRIVING);
++}
++
++#[cfg(test)]
++mod tests {
++    use super::super::{A, B, KeyState, LEFT, LEFT_SHOULDER, LEFT_STICK, RIGHT, RIGHT_SHOULDER, RIGHT_STICK, VIEW, X, Y, fallback_for};
++    use super::*;
++
++    fn button(icon: PadIcon) -> Option<u32> {
++        match icon {
++            Cross => Some(A),
++            Circle => Some(B),
++            Square => Some(X),
++            Triangle => Some(Y),
++            Label("L1") => Some(LEFT_SHOULDER),
++            Label("R1") => Some(RIGHT_SHOULDER),
++            Label("L3") => Some(LEFT_STICK),
++            Label("R3") => Some(RIGHT_STICK),
++            Label("←") => Some(LEFT),
++            Label("→") => Some(RIGHT),
++            Label("TOQUE") => Some(VIEW),
++            Label(_) => None,
++        }
++    }
++
++    #[test]
++    fn hud_caps_match_the_pc_pad_for_each_vehicle_state() {
++        for (driving, hints) in [(false, ON_FOOT), (true, DRIVING)] {
++            for entry in hints {
++                let Some(expected) = button(entry.pad) else { continue };
++                let virtual_key = match entry.key {
++                    "Shift" => 0xA0,
++                    "Ctrl" => 0xA2,
++                    "Espaço" => 0x20,
++                    "Tab" => 0x09,
++                    key => {
++                        assert_eq!(key.len(), 1, "{}", entry.action);
++                        key.as_bytes()[0]
++                    }
++                };
++                let keys = [KeyState { virtual_key, ..Default::default() }];
++                assert_eq!(fallback_for(&keys, true, driving).buttons, expected, "{}", entry.action);
++            }
++        }
++    }
++}
+diff --git a/crates/jaxe-hle/src/modules/gameinput/vehicle.rs b/crates/jaxe-hle/src/modules/gameinput/vehicle.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..e034f90ff6bfa29f43844be082ed821f4d253923
+--- /dev/null
++++ b/crates/jaxe-hle/src/modules/gameinput/vehicle.rs
+@@ -0,0 +1,72 @@
++//! The player's vehicle reference tells the keyboard which map to use.
++
++#[cfg(windows)]
++static VEHICLE_SLOT: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
++
++#[cfg(windows)]
++pub(super) fn install(address: usize) {
++    let _ = VEHICLE_SLOT.set(address);
++}
++
++#[cfg(windows)]
++#[derive(Default)]
++pub(super) struct VehicleContext {
++    next_sample: u64,
++    previous: Option<bool>,
++    confirmed: Option<bool>,
++}
++
++#[cfg(windows)]
++impl VehicleContext {
++    pub(super) fn sample(&mut self, now: u64) -> Option<bool> {
++        let &address = VEHICLE_SLOT.get()?;
++        if now >= self.next_sample {
++            self.next_sample = now.saturating_add(24_000);
++            let reading = read_vehicle(address);
++            if reading == self.previous {
++                self.confirmed = reading;
++            }
++            self.previous = reading;
++        }
++        self.confirmed
++    }
++}
++
++#[cfg(windows)]
++fn read_vehicle(address: usize) -> Option<bool> {
++    use windows_sys::Win32::System::Diagnostics::Debug::ReadProcessMemory;
++    use windows_sys::Win32::System::Threading::GetCurrentProcess;
++
++    let mut value = 0u64;
++    let mut read = 0;
++    // SAFETY: Windows reads one word in this process into a sized buffer.
++    // An unmapped page makes the call fail.
++    let ok = unsafe {
++        ReadProcessMemory(
++            GetCurrentProcess(),
++            address as *const _,
++            (&mut value as *mut u64).cast(),
++            size_of::<u64>(),
++            &mut read,
++        )
++    };
++    if ok == 0 || read != size_of::<u64>() {
++        return None;
++    }
++    match value {
++        0 => Some(false),
++        p if (0x1_0000..0x8000_0000_0000).contains(&p) && p % 8 == 0 => Some(true),
++        _ => None,
++    }
++}
++
++#[cfg(not(windows))]
++#[derive(Default)]
++pub(super) struct VehicleContext;
++
++#[cfg(not(windows))]
++impl VehicleContext {
++    pub(super) fn sample(&mut self, _: u64) -> Option<bool> {
++        None
++    }
++}
+diff --git a/crates/jaxe-hle/src/modules/lifecycle.rs b/crates/jaxe-hle/src/modules/lifecycle.rs
+index 72440085d5ce1a296c94ea9f6eb5977c03b848c4..8f7db9bfade0bf8d6423762db53df228df412ac0 100644
+--- a/crates/jaxe-hle/src/modules/lifecycle.rs
++++ b/crates/jaxe-hle/src/modules/lifecycle.rs
+@@ -306,7 +306,7 @@ extern "system" fn window_proc(
+ ) -> LRESULT {
+     // A user close (close button, Alt+F4, window or taskbar menu); a
+     // console title never sees one, nor a WM_CLOSE from it.
+-    if message == wm::WM_SYSCOMMAND && wparam & 0xFFF0 == wm::SC_CLOSE as usize {
++    if message == wm::WM_CLOSE || (message == wm::WM_SYSCOMMAND && wparam & 0xFFF0 == wm::SC_CLOSE as usize) {
+         end_title("window closed", Box::new(|| {}));
+         return 0;
+     }
+@@ -480,9 +480,11 @@ pub fn wait_for_previous() {
+ }
+ 
+ fn end() {
+-    // Compiled host pipelines kept for the next run.
+     #[cfg(windows)]
+-    jaxe_gpu::pipeline::save_pipeline_cache();
++    {
++        jaxe_gpu::pipeline::known::flush_on_exit();
++        jaxe_gpu::pipeline::save_pipeline_cache();
++    }
+     // SAFETY: ends this process, as the console ends a suspended title.
+     unsafe { TerminateProcess(GetCurrentProcess(), 0) };
+ }
+diff --git a/crates/jaxe-shader/src/emit/lower.rs b/crates/jaxe-shader/src/emit/lower.rs
+index 06ed1a8864c21f615a35c288d61b269cb69f2068..2fe70938685654328008bb65ed2a6aff5d8cbda1 100644
+--- a/crates/jaxe-shader/src/emit/lower.rs
++++ b/crates/jaxe-shader/src/emit/lower.rs
+@@ -11987,6 +11987,7 @@ impl<'a> Lower<'a> {
+             "image_sample_c" if self.s.pixel => (64, true),
+             "image_sample_c_cl" if self.s.pixel => (64, true),
+             "image_gather4" | "image_gather4_lz" | "image_gather4_lz_o" | "image_gather4_l" | "image_gather4_l_o" => (73, true),
++            "image_gather4_c_lz" if self.s.pixel && matches!(kind, 2 | 7) => (74, true),
+             "image_load" | "image_load_mip" => (66, false),
+             "image_get_resinfo" => (72, false),
+             _ => return Err(name),
+@@ -12037,10 +12038,13 @@ impl<'a> Lower<'a> {
+             let ss = sampler.ok_or("an untracked sampler")?;
+             // Comparison: the reference value is the first address after
+             // the bias, and the sampler is a comparison sampler.
+-            let cmp = matches!(op, 64 | 65);
++            let cmp = matches!(op, 64 | 65 | 74);
+             if cmp && (*a16 || dmask.count_ones() != 1) {
+                 return Err("a comparison sample of 16-bit coordinates or several channels");
+             }
++            if op == 74 && *dmask != 1 {
++                return Err("a comparison gather from a channel other than red");
++            }
+             let mut sampler_choice: Option<(V, Vec<u32>)> = None;
+             let sh = match ss {
+                 Source::Phi { block, args } => {
+@@ -12360,6 +12364,15 @@ impl<'a> Lower<'a> {
+                     args.push(lod);
+                     call_sample(self, "sampleLevel.f32", 62, &args, &mut gathered)
+                 }
++                74 => {
++                    // GatherCmp compares the four red texels of the view's
++                    // first level against one reference and returns four results.
++                    let reference = addr_u32(self, first - 1)?;
++                    args.extend(&os[..2]);
++                    args.push(zero);
++                    args.push(self.as_float(reference));
++                    call_sample(self, "textureGatherCmp.f32", op, &args, &mut gathered)
++                }
+                 _ => {
+                     if name == "image_gather4" {
+                         return Err("a gather with implicit level");
+@@ -12473,7 +12486,7 @@ impl<'a> Lower<'a> {
+         let Operand::Vector { reg, .. } = *data else {
+             return Err("an image result");
+         };
+-        let channels: Vec<u32> = if op == 73 {
++        let channels: Vec<u32> = if matches!(op, 73 | 74) {
+             vec![0, 1, 2, 3]
+         } else {
+             (0..4).filter(|ch| dmask >> ch & 1 != 0).collect()
+diff --git a/crates/jaxe-shader/src/emit/mod.rs b/crates/jaxe-shader/src/emit/mod.rs
+index 73ebb0f708c2abdd5f5a6f7755bb53227e65ba1a..2d36bf038d231785139c248bfea5b53fbbb4f241 100644
+--- a/crates/jaxe-shader/src/emit/mod.rs
++++ b/crates/jaxe-shader/src/emit/mod.rs
+@@ -1648,10 +1648,10 @@ mod tests {
+             0x0605_0403, // exp mrt0, v3, v4, v5, v6 done vm
+             0xBF81_0000,
+         ];
+-        let native = NativeProgram {
++        let mut native = NativeProgram {
+             stage: HwStage::Ps,
+             wave64: false,
+-            vgprs: 7,
++            vgprs: 9,
+             layout: vec![crate::native::RootParam {
+                 root: RootType::Table,
+                 table_offset_dwords: 0,
+@@ -1676,7 +1676,7 @@ mod tests {
+                 db_shader_control: 0,
+                 patches: vec![],
+             },
+-            code: words.iter().flat_map(|w| w.to_le_bytes()).collect(),
++            code: Vec::new(),
+         };
+         let output = SigElement {
+             name: "SV_Target".into(),
+@@ -1693,23 +1693,31 @@ mod tests {
+         let osg1 = container::signature(&[output], false);
+         let bytes = crate::dxbc::build(&[(FourCC::OSG1, &osg1)]);
+         let c = Container::parse(&bytes).unwrap();
+-        let p = ir::build(&native.patched_code(), native.wave64, native.vgprs).unwrap();
+-        let st = structure::structure(&p).unwrap();
+-        let res = resource::track(&p, &native.layout, native.stage, Some(&st)).unwrap();
+-        let io = io::raise(&p, &native).unwrap();
+-        let out = emit(&c, &native, &p, &st, &io, &res).unwrap();
+-
+         let sampler = StaticSampler::from_words([0; 4]);
+         let comparison = StaticSampler {
+             filter: sampler.filter | 0x80,
+             ..sampler
+         };
+-        assert_eq!(out.samplers, [[0; 4]; 2]);
+-        assert_eq!(out.static_samplers, [sampler, comparison]);
+-        #[cfg(windows)]
+-        if let Some(path) = super::validator::Validator::default_path() {
+-            let mut v = super::validator::Validator::load(Some(&path)).unwrap();
+-            v.validate(&mut out.dxil.clone()).unwrap();
++        for (opcode, export) in [
++            (0xF0BC_0108u32, 0x0605_0403u32), // sample_c_lz v5
++            (0xF13C_0108, 0x0805_0403), // gather4_c_lz v[5:8], use its fourth result
++        ] {
++            let mut code = words;
++            code[15] = opcode;
++            code[21] = export;
++            native.code = code.iter().flat_map(|w| w.to_le_bytes()).collect();
++            let p = ir::build(&native.patched_code(), native.wave64, native.vgprs).unwrap();
++            let st = structure::structure(&p).unwrap();
++            let res = resource::track(&p, &native.layout, native.stage, Some(&st)).unwrap();
++            let io = io::raise(&p, &native).unwrap();
++            let out = emit(&c, &native, &p, &st, &io, &res).unwrap();
++            assert_eq!(out.samplers, [[0; 4]; 2]);
++            assert_eq!(out.static_samplers, [sampler, comparison]);
++            #[cfg(windows)]
++            if let Some(path) = super::validator::Validator::default_path() {
++                let mut v = super::validator::Validator::load(Some(&path)).unwrap();
++                v.validate(&mut out.dxil.clone()).unwrap();
++            }
+         }
+     }
+ 
+diff --git a/crates/jaxe-shader/src/lib.rs b/crates/jaxe-shader/src/lib.rs
+index aada33a805e02706ccbe3547bb0bc8d330ba728a..c672a8e180741fd8b8bda60b2667f95e903fa205 100644
+--- a/crates/jaxe-shader/src/lib.rs
++++ b/crates/jaxe-shader/src/lib.rs
+@@ -28,7 +28,7 @@ pub mod structure;
+ /// translated before is kept across the rebuild. `jaxe shaders`
+ /// translates again what an earlier build of the translator cached and says
+ /// how many came out different: if any did, the bump was due.
+-pub const TRANSLATOR_VERSION: u32 = 4;
++pub const TRANSLATOR_VERSION: u32 = 5;
+ 
+ pub use dxbc::{Container, FourCC, Part};
+ pub use dxil::{DxilProgram, ShaderKind, XboxExtras};

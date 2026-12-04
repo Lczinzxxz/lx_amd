@@ -1,6 +1,6 @@
 # lx_amd · Avisos nativos e texturas
 
-O patch aplica a revisão `dc121f7` à base `93507f4` do motor da prévia 1. A revisão mantém o tradutor de `cde82d3` e reaproveita o cache desse perfil.
+O patch aplica a revisão `76a3fac` à base `93507f4` do motor da prévia 1. A revisão mantém o tradutor de `cde82d3` e reaproveita o cache desse perfil.
 
 - Os avisos do jogo podem acompanhar o último dispositivo usado. O conjunto de teclado e mouse utiliza a arte original do Mandy com os rótulos do perfil lx_amd. A biblioteca também inclui os ícones PlayStation e Xbox.
 - O executável do Windows inclui o ícone do lx_amd em nove tamanhos. O ícone também é usado na janela do jogo.
@@ -9,22 +9,25 @@ O patch aplica a revisão `dc121f7` à base `93507f4` do motor da prévia 1. A r
 
 ## Texturas na RX 7600
 
-Com o orçamento de texturas em 90%, as bombas do posto recuperaram a pintura, os painéis e as mangueiras em duas entradas. Em 92%, também apareceram a pintura dos postes e parte do acabamento da fachada. Ainda há manchas no piso e partes pretas em objetos da rua.
+O perfil usa as dimensões originais das texturas, com margem de 90% do orçamento de VRAM informado pelo driver. A revisão compacta as texturas 2D de até 128 × 128 elegíveis para alinhamento de 4 KiB em blocos próprios. As demais mantêm o alinhamento normal. A fila de texturas preserva a ordem ao selecionar os próximos envios e espaça as novas tentativas quando a VRAM está sob pressão. O preparo de shaders prioriza os pipelines mais lentos que sessões anteriores usaram. [Critérios do fork RX 580](https://github.com/bymsec/victory-rx580/commit/831fbada51bac6311a8fe7abbb85badbb56e61b6) · [Compactação no Darner](https://github.com/tyr0nsur/Darner/commit/5fcd4e6d89490356375287baa27508485a956652).
 
-Os recortes curtos de picape com 92% registraram 37 a 40 FPS com Frame Generation e três quadros acima de 100 ms por recorte. A VRAM dedicada ficou em até 6.723 MiB para um orçamento de 6.951 MiB. O teste teve manobras e trânsito.
+Na comparação no posto e na loja da RX 7600, a build compacta exibiu as bombas e detalhes da fachada, além do piso, balcão, iluminação e produtos na loja. No primeiro registro de mundo carregado, o processo ocupou 7,5 GiB de RAM, ante 11,1 GiB no perfil integral anterior. Perto da fachada, as leituras instantâneas de VRAM dedicada foram de aproximadamente 5,6 GB e 6,6 GB, respectivamente. O consumo variou depois da entrada. O contador chegou a 60 FPS apresentados com Frame Generation em uma cena interna. Ainda foram observados materiais ausentes e engasgos.
 
-O motor preserva uma atualização de textura quando termina um envio anterior e informa erros de leitura do registro de pipelines ao preparar shaders. [Envio de texturas](https://github.com/tyr0nsur/Darner/commit/cc3a00d) · [Registro de pipelines](https://github.com/tyr0nsur/Darner/commit/009888c).
-
-Use as variáveis abaixo sobre o perfil AMD existente. A comparação usou saída de 1080p, escala interna de 0,58 e Frame Generation 2×, com ray tracing desligado.
+A comparação usou saída de 1080p, escala interna de 0,58 e Frame Generation 2×. Aplique estas variáveis sobre o perfil AMD de que já dispõe.
 
 ```powershell
 $env:JAXE_TEXTURE_BUDGET_MB = 'auto'
 $env:JAXE_TEXTURE_ROOM_PERCENT = '90'
-$env:JAXE_TEXTURE_MAX = '2048'
+$env:JAXE_TEXTURE_MAX = '0'
+$env:JAXE_POOL_SMALL = '1'
 $env:JAXE_AMBIENT = 'fill:0.30'
 $env:JAXE_AMBIENT_REFLECT = '0.85'
 $env:JAXE_REFLECT_SCREEN_ONLY = '1'
 ```
+
+O teste também habilitou `JAXE_PRESSURE_ARRAYS=1`. Esse modo experimental permite admitir conjuntos pequenos de texturas de terreno já mapeados quando há folga de VRAM. O log dessa rodada não confirmou admissões por esse caminho. O modo experimental fica desligado por padrão. [Correção de referência no Nextena](https://github.com/xSavunBeyHD/Nextena/commit/d8b89224addf2b7a524b0ca80706e6663517388d).
+
+Para voltar ao comportamento anterior de alocação, defina `JAXE_POOL_SMALL=0` e reinicie o motor.
 
 ## Aplicar e compilar
 

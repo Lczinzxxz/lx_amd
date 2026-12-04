@@ -37,4 +37,4 @@ O código correspondente e as licenças dos componentes acompanham cada lançame
 
 ## Laboratório de texturas
 
-A revisão `dc121f7` recuperou as texturas das bombas no perfil de teste para a RX 7600 e incorpora duas correções do Darner. O guia tem os resultados e os passos para aplicar o patch ao motor. [Guia do laboratório](GUIA-LABORATORIO.md).
+A revisão `76a3fac` mantém as dimensões originais das texturas no perfil AMD testado e compacta texturas pequenas para reduzir a pressão de VRAM. O teste local na RX 7600 recuperou detalhes da fachada e mostrou piso, balcão, iluminação e produtos na loja. Ainda há materiais ausentes e oscilações durante a partida. O guia reúne as medidas da rodada, as opções de retorno e os passos para aplicar o patch. [Guia do laboratório](GUIA-LABORATORIO.md).

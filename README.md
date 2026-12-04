@@ -1,10 +1,10 @@
 # lx_amd
 
-Launcher portátil e camada de compatibilidade para GPUs AMD no Windows x64.
+Launcher portátil para AMD Radeon e NVIDIA GeForce no Windows x64. A opção GeForce é experimental.
 
 ## Requisitos
 
-- Windows 10 ou 11 de 64 bits, processador com AVX2 e GPU AMD com DirectX 12, Shader Model 6.6 e mesh shaders.
+- Windows 10 ou 11 de 64 bits, processador com AVX2 e GPU com DirectX 12, Shader Model 6.6 e mesh shaders. O motor Radeon parte da série RX 6000.
 - PowerShell 7.4 ou superior. [Instalação oficial da Microsoft](https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-windows).
 - Uma instalação compatível do jogo e uma pasta gravável para o lx_amd.
 
@@ -28,6 +28,10 @@ O SHA-256 esperado da tabela é `1F1D4760419202BB5672F0C428CE51E456B5D08FBAEC8F3
 ```powershell
 Get-FileHash -LiteralPath ".\lx_amd-portavel-publico\dados\bcpack-tables.bin" -Algorithm SHA256
 ```
+
+## Primeira escolha da placa de vídeo
+
+Selecione a placa em **Placa de vídeo**. Se o PC tiver Radeon e GeForce, escolha qual delas usar. A RX 7600 foi detectada e validada neste PC. O motor NVIDIA compilou e passou nos testes do pacote e da seleção de placa, com teste de jogo em GeForce ainda pendente.
 
 ## Perfil inicial
 

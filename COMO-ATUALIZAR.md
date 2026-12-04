@@ -1,37 +1,26 @@
 # Como atualizar o lx_amd portátil
 
-## Pelo menu
+## Atualizar pelo menu
 
-1. Abra o lx_amd e clique em **Verificar atualizações** com o jogo fechado.
-2. Aguarde a confirmação de instalação.
-3. Feche e abra o portátil novamente. O menu mostra a versão em uso abaixo do nome.
+1. Feche o jogo e abra `lx_amd-portavel-publico.exe` com internet.
+2. No menu da Prévia 4 ou posterior, clique em **Verificar atualizações**. Aguarde a mensagem de instalação.
+3. Feche o menu e abra o mesmo EXE de novo. Confira a versão abaixo de **lx_amd**.
+4. Em **Placa de vídeo**, escolha a Radeon ou GeForce que você quer usar se o PC tiver placas de ambos os fabricantes. O modo GeForce está em prévia experimental.
 
-Ao abrir, o aplicativo também consulta o canal assinado em segundo plano, respeitando um intervalo de duas horas entre consultas. Cada atualização é conferida pela assinatura do manifesto e pelo SHA-256 do pacote.
-
-## Prévia 2 ou Prévia 3
-
-Abra a versão que você já usa. A consulta automática baixa a nova versão quando estiver disponível. Para iniciar a verificação na hora, execute no PowerShell da pasta do EXE.
+O EXE também consulta o canal assinado em segundo plano, com intervalo de duas horas entre consultas. Nas prévias 2 e 3, use o comando abaixo no PowerShell aberto na pasta do EXE para verificar na hora. A instalação segue a mesma regra de reabertura.
 
 ```powershell
 .\lx_amd-portavel-publico.exe --atualizar
 ```
 
-Quando a instalação terminar, abra o mesmo EXE de novo. O menu da Prévia 4 inclui o botão de atualização.
+## Primeira instalação ou troca da Prévia 1
 
-## Download direto e primeira instalação
-
-1. Abra a lista de **Releases** e baixe **lx_amd-portavel-publico.exe** em **Assets** da prévia desejada. [Lançamentos do lx_amd](https://github.com/lxferramentas/lx_amd/releases).
-2. Se já usa o portátil, feche o jogo e o menu. Substitua o EXE na mesma pasta e preserve o diretório **lx_amd-portavel-publico** ao lado dele. Lá ficam os perfis, os saves e o cache.
-3. Em uma instalação nova, abra o EXE e selecione a sua pasta do jogo. [Guia de instalação](README.md#instalação-no-pc).
-
-Se estava com a atualização pausada e quer usar a versão que veio no EXE novo, execute o comando abaixo e abra o aplicativo novamente.
-
-```powershell
-.\lx_amd-portavel-publico.exe --usar-esta-versao
-```
+1. Abra a página de lançamentos e baixe `lx_amd-portavel-publico.exe` nos arquivos da última prévia publicada. [Lançamentos do lx_amd](https://github.com/lxferramentas/lx_amd/releases/latest).
+2. Se já usa o portátil, feche o jogo e salve o novo EXE na pasta em que fica o anterior. A pasta `lx_amd-portavel-publico\dados` guarda suas configurações, partidas e o cache de shaders.
+3. Abra o EXE. Em uma instalação nova, selecione sua pasta de jogo e siga os requisitos do guia de instalação. [Guia de instalação](https://github.com/lxferramentas/lx_amd#instalação-no-pc).
 
 ## Voltar uma versão
 
-Com o jogo fechado, execute .\lx_amd-portavel-publico.exe --voltar pelo PowerShell. A atualização automática fica pausada. O botão **Verificar atualizações** ou a opção --atualizar volta a consultar o canal.
+Feche o jogo. No PowerShell da pasta do EXE, rode `.\lx_amd-portavel-publico.exe --voltar` e abra o portátil novamente. Isso pausa a atualização automática. Use `--atualizar` quando quiser voltar a consultar o canal.
 
-[Branch de laboratório](https://github.com/lxferramentas/lx_amd/tree/laboratorio-hud).
+As versões do canal assinado ficam na página de lançamentos. [Lançamentos do lx_amd](https://github.com/lxferramentas/lx_amd/releases).

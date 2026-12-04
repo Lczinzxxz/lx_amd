@@ -1,0 +1,92 @@
+diff --git a/launcher/Runtime.ps1 b/launcher/Runtime.ps1
+index 41134ee..1d9cbd6 100644
+--- a/launcher/Runtime.ps1
++++ b/launcher/Runtime.ps1
+@@ -1,4 +1,4 @@
+-﻿# Runtime paths and launch configuration shared by the menu and local benchmarks.
++# Runtime paths and launch configuration shared by the menu and local benchmarks.
+ . "$PSScriptRoot/NvidiaFrameGen.ps1"
+ $script:LxRoot = Split-Path -Parent $PSScriptRoot
+ $script:LxPortable = Test-Path -LiteralPath (Join-Path $script:LxRoot 'LEIA-ME.md') -PathType Leaf
+@@ -235,6 +235,22 @@ function Assert-LxRuntime([switch]$Laboratorio) {
+     }
+ }
+ 
++function Assert-LxTitleHeader([string]$Exe) {
++    $invalid = [IO.InvalidDataException]::new('O executável do jogo está incompleto ou em formato inválido. Confira a pasta selecionada.')
++    $reader = [IO.BinaryReader]::new([IO.File]::OpenRead($Exe))
++    try {
++        $stream = $reader.BaseStream
++        if ($stream.Length -lt 64 -or $reader.ReadUInt16() -ne 0x5A4D) { throw $invalid }
++        $stream.Position = 0x3C
++        $offset = $reader.ReadUInt32()
++        if ($offset -lt 64 -or $offset -gt $stream.Length - 6) { throw $invalid }
++        $stream.Position = $offset
++        if ($reader.ReadUInt32() -ne 0x00004550 -or $reader.ReadUInt16() -ne 0x8664) { throw $invalid }
++    } finally {
++        $reader.Dispose()
++    }
++}
++
+ function Get-LxTitle([string]$GamePath) {
+     if ([string]::IsNullOrWhiteSpace($GamePath)) { throw 'Selecione a pasta do jogo.' }
+     $game = (Get-Item -LiteralPath $GamePath -ErrorAction Stop).FullName
+@@ -245,6 +261,7 @@ function Get-LxTitle([string]$GamePath) {
+             throw "Arquivo ausente em $game. Confira a pasta do jogo."
+         }
+     }
++    Assert-LxTitleHeader $exe
+     @{ Directory = $game; Exe = $exe }
+ }
+ 
+@@ -355,3 +372,35 @@ function Start-LxTool([hashtable]$Profile, [string]$LogDir, [string[]]$ToolArgs,
+ function Start-LxRuntime([hashtable]$Launch, [string]$LogDir) {
+     Start-LxTool $Launch.Profile $LogDir @('run',('"' + $Launch.Exe + '"'),'--execute','--console','series-s') $Launch.Binary
+ }
++
++function Get-LxRunFailure([int]$ExitCode, [string]$LogDir) {
++    $status = "O motor encerrou com código $ExitCode."
++    if (!$LogDir) { return $status }
++
++    $tail = @(foreach ($file in 'jogo.log','erros.log') {
++        $path = Join-Path $LogDir $file
++        Get-Content -LiteralPath $path -Tail 160 -ErrorAction SilentlyContinue | ForEach-Object {
++            $_ -replace '\x1B\[[0-?]*[ -/]*[@-~]', ''
++        }
++    })
++    $allocation = $tail | Where-Object { $_ -match 'memory allocation of \d+ bytes failed' } | Select-Object -Last 1
++    if ($allocation -match 'memory allocation of (\d+) bytes failed') {
++        $mib = [math]::Round([double]$Matches[1] / 1MB, 1)
++        return "O motor ficou sem memória ao tentar alocar $mib MiB. Abra Logs para ver os detalhes."
++    }
++
++    $failure = $tail | Where-Object { $_ -match '^\s*Error:\s+\S' } | Select-Object -Last 1
++    if ($failure -match 'malformed image|Could not read file magic') {
++        return 'O executável do jogo está incompleto ou em formato inválido. Confira a pasta selecionada.'
++    }
++    if ($failure -match '0x8007000E|out of memory' -or
++        (!$failure -and ($tail -match 'no upload buffer.*0x8007000E|0x8007000E.*no upload buffer'))) {
++        return 'O Direct3D ficou sem memória para uma alocação. Abra Logs para ver os detalhes.'
++    }
++    if ($failure -match '^\s*Error:\s+(.+)$') {
++        $detail = $Matches[1].Trim()
++        if ($detail.Length -gt 145) { $detail = $detail.Substring(0, 142) + '…' }
++        return "$status $detail"
++    }
++    "$status Abra Logs para ver os detalhes."
++}
+diff --git a/launcher/lx_amd.ps1 b/launcher/lx_amd.ps1
+index 8209320..74fd040 100644
+--- a/launcher/lx_amd.ps1
++++ b/launcher/lx_amd.ps1
+@@ -351,7 +351,9 @@ $timer.Add_Tick({
+     if ($script:ActiveRun.ExitCode -eq 0) {
+         if ($script:Warming) { Set-MenuStatus 'Preparação de shaders concluída. Consulte o resultado em Logs.' }
+         else { Set-MenuStatus 'Jogo encerrado.' }
+-    } else { Set-MenuStatus "O processo encerrou com código $($script:ActiveRun.ExitCode). Veja os logs." $true }
++    } else {
++        Set-MenuStatus (Get-LxRunFailure $script:ActiveRun.ExitCode $script:LastLog) $true
++    }
+     $script:ActiveRun.Dispose()
+     $script:ActiveRun = $null
+ })

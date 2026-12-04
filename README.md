@@ -12,7 +12,7 @@ Launcher portátil para AMD Radeon e NVIDIA GeForce no Windows x64. A opção Ge
 
 1. Baixe `lx_amd-portavel-publico.exe` e salve-o em uma pasta sua, como `D:\Jogos\lx_amd\`. [Lançamentos do lx_amd](https://github.com/lxferramentas/lx_amd/releases).
 2. Abra o EXE uma vez. Ele cria a pasta `lx_amd-portavel-publico` ao lado do arquivo e abre o menu.
-3. Baixe `bcpack-tables.bin` e copie para `lx_amd-portavel-publico\dados\`. Mantenha o nome e a extensão `.bin`. [Baixar bcpack-tables.bin](https://raw.githubusercontent.com/eikkapine/jaxe/3592b6a07c2c2a13ec714b74f5cf76fb851e1174/crates/jaxe-formats/src/bcpack-tables.bin).
+3. Baixe `bcpack-tables.bin` e copie para `lx_amd-portavel-publico\dados\`. Mantenha o nome e a extensão `.bin`. [Baixar bcpack-tables.bin](https://git.gtahub.st/github/eikkapine--victory-amd/raw/commit/3592b6a07c2c2a13ec714b74f5cf76fb851e1174/crates/jaxe-formats/src/bcpack-tables.bin).
 4. No menu do lx_amd, clique em **Procurar** e selecione a pasta da sua instalação que contém `game_scarlett_master.exe`. Salve as configurações para guardar o caminho e clique em **Jogar**.
 
 Confirme a estrutura da pasta de dados.

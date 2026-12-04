@@ -1,0 +1,235 @@
+diff --git a/crates/jaxe-gpu/src/framegen.rs b/crates/jaxe-gpu/src/framegen.rs
+index 58ca026..1878fec 100644
+--- a/crates/jaxe-gpu/src/framegen.rs
++++ b/crates/jaxe-gpu/src/framegen.rs
+@@ -40,6 +40,7 @@ use crate::host::HostList;
+ use crate::resource::HostTexture;
+ 
+ pub(crate) mod camera;
++mod input_order;
+ 
+ const DLL: &str = "amd_fidelityfx_framegeneration_dx12.dll";
+ const OK: u32 = 0;
+@@ -398,17 +399,20 @@ unsafe impl Send for Inputs {}
+ // SAFETY: as above.
+ unsafe impl Sync for Inputs {}
+ 
+-static SUBMITTED: Mutex<Option<Inputs>> = Mutex::new(None);
++static RECORDED: AtomicU64 = AtomicU64::new(0);
++static SUBMITTED: Mutex<input_order::Pending<Inputs>> = Mutex::new(input_order::Pending::new());
+ 
+ /// At an upscale recorded into `list`: its inputs feed the next present
+ /// once the list is submitted (the present runs after it on the queue).
+ pub(crate) fn record(list: &HostList, inputs: Inputs) {
++    let capture = RECORDED.fetch_add(1, Ordering::Relaxed) + 1;
+     list.defer_host(move || {
+         let mut submitted = inputs.clone();
+         if ml_enabled() {
+             submitted.pose = camera::take_matching(submitted.frame.render, submitted.frame.jitter);
+         }
+-        *SUBMITTED.lock().unwrap_or_else(|e| e.into_inner()) = Some(submitted);
++        let retired = SUBMITTED.lock().unwrap_or_else(|e| e.into_inner()).publish(capture, submitted);
++        drop(retired);
+     });
+ }
+ 
+diff --git a/crates/jaxe-gpu/src/framegen/input_order.rs b/crates/jaxe-gpu/src/framegen/input_order.rs
+new file mode 100644
+index 0000000..62b1693
+--- /dev/null
++++ b/crates/jaxe-gpu/src/framegen/input_order.rs
+@@ -0,0 +1,62 @@
++//! Frame-generation inputs are recorded before their lists are submitted.
++//! Only the newest recorded capture accepted so far can reach the presenter.
++
++pub(super) struct Pending<T> {
++    newest: u64,
++    input: Option<T>,
++}
++
++impl<T> Pending<T> {
++    pub(super) const fn new() -> Self {
++        Self {
++            newest: 0,
++            input: None,
++        }
++    }
++
++    /// Returns the displaced or rejected input for release outside the lock.
++    pub(super) fn publish(&mut self, capture: u64, input: T) -> Option<T> {
++        if capture <= self.newest {
++            return Some(input);
++        }
++        self.newest = capture;
++        self.input.replace(input)
++    }
++
++    pub(super) fn take(&mut self) -> Option<T> {
++        self.input.take()
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::Pending;
++
++    #[test]
++    fn an_older_submission_cannot_replace_waiting_inputs() {
++        let mut pending = Pending::new();
++        assert_eq!(pending.publish(8, "current"), None);
++        assert_eq!(pending.publish(7, "delayed"), Some("delayed"));
++        assert_eq!(pending.take(), Some("current"));
++    }
++
++    #[test]
++    fn consumed_inputs_cannot_return() {
++        let mut pending = Pending::new();
++        pending.publish(8, "current");
++        assert_eq!(pending.take(), Some("current"));
++        assert_eq!(pending.publish(8, "duplicate"), Some("duplicate"));
++        assert_eq!(pending.publish(7, "delayed"), Some("delayed"));
++        assert_eq!(pending.take(), None);
++        assert_eq!(pending.publish(9, "next"), None);
++        assert_eq!(pending.take(), Some("next"));
++    }
++
++    #[test]
++    fn a_new_capture_releases_the_previous_pending_input() {
++        let mut pending = Pending::new();
++        pending.publish(4, "old");
++        assert_eq!(pending.publish(6, "new"), Some("old"));
++        assert_eq!(pending.take(), Some("new"));
++    }
++}
+diff --git a/crates/jaxe-gpu/src/pool.rs b/crates/jaxe-gpu/src/pool.rs
+index 912fc21..c0c7d53 100644
+--- a/crates/jaxe-gpu/src/pool.rs
++++ b/crates/jaxe-gpu/src/pool.rs
+@@ -959,6 +959,10 @@ pub(crate) unsafe fn texture(
+         }
+         heap
+     })?;
++    // The piece is reserved and we own a heap reference. Other workers can
++    // reserve their pieces while the driver creates this texture. A failure
++    // can also return the piece without locking the pool recursively.
++    drop(pool);
+     let mut made: Option<ID3D12Resource> = None;
+     // SAFETY: the piece is no one else's; the heap lives while a piece of
+     // it is taken.
+diff --git a/crates/jaxe-hle/src/modules/gameinput/hid.rs b/crates/jaxe-hle/src/modules/gameinput/hid.rs
+index 4a53595..b5779ca 100644
+--- a/crates/jaxe-hle/src/modules/gameinput/hid.rs
++++ b/crates/jaxe-hle/src/modules/gameinput/hid.rs
+@@ -240,16 +240,19 @@ pub(super) fn rumble(kind: Kind, bt: bool, left: u8, right: u8, seq: u8) -> Vec<
+ }
+ 
+ /// Keep the HID device already assigned to this host slot. Otherwise take the
+-/// first unassigned device. Store the slot on the device so removing a reader
+-/// from the list cannot transfer its slot to the next device.
++/// first unassigned device with a fresh report. An idle HID collection can
++/// share the controller's identity without ever delivering gamepad reports.
+ #[cfg(any(windows, test))]
+-fn claim_slot<'a>(owners: impl Iterator<Item = &'a mut Option<usize>>, slot: usize) -> Option<usize> {
++fn claim_slot<'a>(
++    owners: impl Iterator<Item = (&'a mut Option<usize>, bool)>,
++    slot: usize,
++) -> Option<usize> {
+     let mut first_free = None;
+-    for (index, owner) in owners.enumerate() {
++    for (index, (owner, ready)) in owners.enumerate() {
+         if *owner == Some(slot) {
+             return Some(index);
+         }
+-        if owner.is_none() && first_free.is_none() {
++        if ready && owner.is_none() && first_free.is_none() {
+             first_free = Some((index, owner));
+         }
+     }
+@@ -309,6 +312,14 @@ pub(super) mod devices {
+         output_len: usize,
+     }
+ 
++    impl Pad {
++        fn reading(&self) -> Option<PadState> {
++            let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
++            let (state, at) = state.as_ref()?;
++            (at.elapsed().as_millis() <= STALE_MS).then_some(*state)
++        }
++    }
++
+     /// The lengths Windows gives this device's input, feature and output
+     /// reports (its top-level collection's), 0 for one that could not be
+     /// read. Over Bluetooth they are longer than the pad's own reports (547
+@@ -379,14 +390,12 @@ pub(super) mod devices {
+         /// take the slots XInput leaves free, in enumeration order.
+         pub(in crate::modules::gameinput) fn pad(&mut self, slot: usize) -> Option<PadState> {
+             self.enumerate();
+-            let index = claim_slot(self.pads.iter_mut().map(|pad| &mut pad.slot), slot)?;
+-            let pad = &self.pads[index];
+-            let state = pad.state.lock().unwrap_or_else(|e| e.into_inner());
+-            let (state, at) = state.as_ref()?;
+-            if at.elapsed().as_millis() > STALE_MS {
+-                return None;
+-            }
+-            Some(*state)
++            let candidates = self.pads.iter_mut().map(|pad| {
++                let ready = pad.slot.is_none() && pad.reading().is_some();
++                (&mut pad.slot, ready)
++            });
++            let index = claim_slot(candidates, slot)?;
++            self.pads[index].reading()
+         }
+ 
+         /// An XInput device has taken this slot; the HID device can move to a free one.
+@@ -618,24 +627,45 @@ mod tests {
+ 
+     #[test]
+     fn hid_pads_keep_their_host_slots_when_the_device_list_changes() {
++        fn ready(owner: &mut Option<usize>) -> (&mut Option<usize>, bool) {
++            (owner, true)
++        }
+         let mut owners = vec![None, None];
+         // XInput owns slot 0. Both Sony devices must still be found.
+-        assert_eq!(claim_slot(owners.iter_mut(), 1), Some(0));
+-        assert_eq!(claim_slot(owners.iter_mut(), 2), Some(1));
+-        assert_eq!(claim_slot(owners.iter_mut(), 3), None);
++        assert_eq!(claim_slot(owners.iter_mut().map(ready), 1), Some(0));
++        assert_eq!(claim_slot(owners.iter_mut().map(ready), 2), Some(1));
++        assert_eq!(claim_slot(owners.iter_mut().map(ready), 3), None);
+         // XInput takes slot 1. Slot 2 still belongs to the second pad, even
+         // though the first pad is free. Reassign the displaced pad to slot 3.
+         owners[0] = None;
+-        assert_eq!(claim_slot(owners.iter_mut(), 2), Some(1));
+-        assert_eq!(claim_slot(owners.iter_mut(), 3), Some(0));
++        assert_eq!(claim_slot(owners.iter_mut().map(ready), 2), Some(1));
++        assert_eq!(claim_slot(owners.iter_mut().map(ready), 3), Some(0));
+         // Unplug the first device and plug in a new one. The survivor keeps
+         // its slot even though its index in the HID device list changed.
+         owners.remove(0);
+         owners.push(None);
+-        assert_eq!(claim_slot(owners.iter_mut(), 3), Some(1));
++        assert_eq!(claim_slot(owners.iter_mut().map(ready), 3), Some(1));
+         assert_eq!(owners, [Some(2), Some(3)]);
+     }
+ 
++    #[test]
++    fn hid_collection_without_reports_cannot_reserve_the_first_slot() {
++        let mut inactive = None;
++        let mut controller = None;
++        assert_eq!(claim_slot([(&mut inactive, false)].into_iter(), 0), None);
++        assert_eq!(
++            claim_slot([(&mut inactive, false), (&mut controller, true)].into_iter(), 0),
++            Some(1),
++        );
++        assert_eq!((inactive, controller), (None, Some(0)));
++        // A temporary gap in reporting does not renumber an existing controller.
++        assert_eq!(
++            claim_slot([(&mut inactive, true), (&mut controller, false)].into_iter(), 0),
++            Some(1),
++        );
++        assert_eq!(inactive, None);
++    }
++
+     /// The CRC-32 of the standard check string.
+     #[test]
+     fn crc32_matches_the_check_value() {

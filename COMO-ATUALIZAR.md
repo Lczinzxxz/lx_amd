@@ -15,7 +15,7 @@ O EXE também consulta o canal assinado em segundo plano, com intervalo de duas 
 
 ## Primeira instalação ou troca da Prévia 1
 
-1. Abra a página de lançamentos e baixe `lx_amd-portavel-publico.exe` nos arquivos da última prévia publicada. [Lançamentos do lx_amd](https://github.com/lxferramentas/lx_amd/releases/latest).
+1. Abra a página de lançamentos e baixe `lx_amd-portavel-publico.exe` nos arquivos da última prévia publicada. [Lançamentos do lx_amd](https://github.com/lxferramentas/lx_amd/releases).
 2. Se já usa o portátil, feche o jogo e salve o novo EXE na pasta em que fica o anterior. A pasta `lx_amd-portavel-publico\dados` guarda suas configurações, partidas e o cache de shaders.
 3. Abra o EXE. Em uma instalação nova, selecione sua pasta de jogo e siga os requisitos do guia de instalação. [Guia de instalação](https://github.com/lxferramentas/lx_amd#instalação-no-pc).
 

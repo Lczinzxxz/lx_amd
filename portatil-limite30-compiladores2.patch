@@ -1,0 +1,139 @@
+diff --git a/launcher/Menu.xaml b/launcher/Menu.xaml
+index ed9e95f..1d96c4e 100644
+--- a/launcher/Menu.xaml
++++ b/launcher/Menu.xaml
+@@ -193,6 +193,8 @@
+             <StackPanel>
+                 <CheckBox x:Name="PanelEnabled" Content="Exibir FPS real e memória (F3)"/>
+                 <CheckBox x:Name="FrameGen" Content="Geração de quadros FSR 3" Visibility="Collapsed"/>
++                <CheckBox x:Name="LimitarFps30" Content="Limitar a 30 FPS nativos" Visibility="Collapsed"
++                          ToolTip="A geração de quadros continua disponível. Com 2×, a saída pode chegar a 60 FPS."/>
+                 <CheckBox x:Name="RamReserve" Content="Reservar RAM para carregamento" ToolTip="Limita novos buffers especulativos abaixo de 768 MiB livres."/>
+                 <CheckBox x:Name="CompactBuffers" Content="Usar buffers indiretos compactos" ToolTip="Reduz o tamanho inicial para pedidos de até 56 KiB."/>
+                 <CheckBox x:Name="TightTextures" Content="Reduzir fragmentação das texturas" ToolTip="Reaproveita os menores espaços que acomodam cada textura."/>
+diff --git a/launcher/Runtime.ps1 b/launcher/Runtime.ps1
+index 1d9cbd6..e97e5cc 100644
+--- a/launcher/Runtime.ps1
++++ b/launcher/Runtime.ps1
+@@ -29,6 +29,7 @@ function New-LxSettings {
+         CompactIndirect = $false
+         TightTexturePool = $false
+         FrameGen = $true
++        LimitarFps30 = $false
+         NvidiaFrameGen = 'Auto'
+         NvidiaReflex = $true
+     }
+@@ -59,7 +60,7 @@ function Read-LxSettings {
+         $stored.NvidiaFrameGen -in 'Auto','Fsr3','Dlss2','Dlss3','Dlss4','Dlss5','Dlss6') {
+         $settings.NvidiaFrameGen = [string]$stored.NvidiaFrameGen
+     }
+-    foreach ($option in 'Panel','StagingReserve','CompactIndirect','TightTexturePool','FrameGen','NvidiaReflex') {
++    foreach ($option in 'Panel','StagingReserve','CompactIndirect','TightTexturePool','FrameGen','NvidiaReflex','LimitarFps30') {
+         $entry = $stored.PSObject.Properties[$option]
+         if ($entry -and $entry.Value -is [bool]) {
+             $settings[$option] = $entry.Value
+@@ -155,7 +156,11 @@ function New-LxNvidiaLaunch([hashtable]$Settings, [pscustomobject]$Adapter, [str
+     $title = Get-LxTitle $Settings.GamePath
+     $save = Join-Path $script:LxLocal 'partida-amd'
+     $cache = Join-Path $script:LxLocal 'cache-nvidia'
+-    $null = New-Item -ItemType Directory -Path $save,$cache,$LogDir -Force
++    $pipelines = Join-Path $cache 'pipelines'
++    $null = New-Item -ItemType Directory -Path $save,$pipelines,$LogDir -Force
++    if ($Warm -and !(Test-Path -LiteralPath (Join-Path $pipelines 'known-pipelines.bin') -PathType Leaf)) {
++        throw 'Abra o jogo e chegue à primeira cena para registrar os shaders que serão preparados.'
++    }
+     $generation = [bool]($Settings.FrameGen -and !$Warm)
+     $limit = Get-LxNvidiaFrameLimit $Adapter.Name
+     $runtime = Get-LxNvidiaRuntimePath $script:LxLocal
+@@ -170,10 +175,15 @@ function New-LxNvidiaLaunch([hashtable]$Settings, [pscustomobject]$Adapter, [str
+         JAXE_DXIL = Join-Path $motor 'dxil.dll'
+         JAXE_DISPLAY_MODE = '1920x1080'
+         JAXE_FIDELITYFX_DIR = Join-Path $script:LxMotors 'amd-qualidade/FidelityFX'
++        JAXE_PIPELINE_WORKERS = '2'
++        JAXE_PIPELINE_BOOK = '1'
+         JAXE_FSR_FRAMEGEN = if ($method.Provider -eq 'Fsr3') { '1' } else { '0' }
+         JAXE_PANEL = if ($Settings.Panel) { '1' } else { '0' }
+         JAXE_LOG = 'warn,jaxe_gpu::host=info,jaxe_gpu::fsr=info'
+     }
++    if ($Settings.LimitarFps30 -and !$Warm) {
++        $profile.JAXE_FPS_CAP = '30'
++    }
+     if ($method.Provider -eq 'Dlss') {
+         $profile.JAXE_STREAMLINE_DIR = $runtime
+         $profile.JAXE_FRAME_GEN = [string]$method.Multiplier
+diff --git a/launcher/Testar-AMD.ps1 b/launcher/Testar-AMD.ps1
+index 9459aad..55eea46 100644
+--- a/launcher/Testar-AMD.ps1
++++ b/launcher/Testar-AMD.ps1
+@@ -258,7 +258,7 @@ $envForAmd = @{
+     JAXE_FIDELITYFX_FRAMEGEN = if ($SemFrameGen -or $Preparar -or !$settings.FrameGen) { '0' } else { '1' }
+     JAXE_FRAMEGEN_AHEAD = '0'
+     JAXE_FRAMEGEN_HUDLESS = '1'
+-    JAXE_FRAME_INTERVAL_MS = '33.333'
++    JAXE_FRAME_INTERVAL_MS = if ($script:LxPortable -and $MenuSettings -and !$settings.LimitarFps30) { '0' } else { '33.333' }
+     JAXE_TEXTURE_MAX = [string]$TamanhoTexturas
+     JAXE_TEXTURE_BUDGET_MB = [string]$settings.Textures
+     JAXE_SHOW_AFTER = '1'
+@@ -284,7 +284,7 @@ $envForAmd = @{
+     JAXE_WC_NO_BACK = '1'
+     JAXE_WC_KEEP_STORES = '1'
+     JAXE_BURY_LAG = '4'
+-    JAXE_PIPELINE_WORKERS = '4'
++    JAXE_PIPELINE_WORKERS = if ($script:LxPortable -and $MenuSettings) { [string]$Compiladores } else { '4' }
+     JAXE_THIN = '1'
+     JAXE_THIN_THREADS = '8'
+     JAXE_LAND_THREADS = '4'
+diff --git a/launcher/lx_amd.ps1 b/launcher/lx_amd.ps1
+index 74fd040..44b6fd4 100644
+--- a/launcher/lx_amd.ps1
++++ b/launcher/lx_amd.ps1
+@@ -62,7 +62,7 @@ $xaml = [xml][IO.File]::ReadAllText((Join-Path $PSScriptRoot 'Menu.xaml'))
+ $reader = [Xml.XmlNodeReader]::new($xaml)
+ try { $menu = [Windows.Markup.XamlReader]::Load($reader) } finally { $reader.Close() }
+ $controls = @{}
+-foreach ($name in 'EngineInfo','PreviousTextureRule','FeatureStatus','GamePath','Preset','TextureBudget','TextureBudgetLabel','PanelEnabled','FrameGen','RamReserve','CompactBuffers','TightTextures','RunStatus','Browse','Logs','Save','Play','Warm','InputHelp','Update','BcpackSetup','ImportBcpack','InstallGuide') {
++foreach ($name in 'EngineInfo','PreviousTextureRule','FeatureStatus','GamePath','Preset','TextureBudget','TextureBudgetLabel','PanelEnabled','FrameGen','LimitarFps30','RamReserve','CompactBuffers','TightTextures','RunStatus','Browse','Logs','Save','Play','Warm','InputHelp','Update','BcpackSetup','ImportBcpack','InstallGuide') {
+     $controls[$name] = $menu.FindName($name)
+ }
+ foreach ($name in 'NvidiaOptions','NvidiaFrameGen','NvidiaReflex','NvidiaInstall','RadeonOptions') {
+@@ -117,6 +117,8 @@ $controls.GamePath.Text = $settings.GamePath
+ $controls.TextureBudget.Text = [string]$settings.Textures
+ $controls.PanelEnabled.IsChecked = $settings.Panel
+ $controls.FrameGen.IsChecked = $settings.FrameGen
++$controls.LimitarFps30.IsChecked = $settings.LimitarFps30
++if ($script:LxPortable) { $controls.LimitarFps30.Visibility = [Windows.Visibility]::Visible }
+ $controls.NvidiaReflex.IsChecked = $settings.NvidiaReflex
+ $controls.NvidiaFrameGen.SelectedItem = @($controls.NvidiaFrameGen.Items | Where-Object Tag -eq $settings.NvidiaFrameGen)[0]
+ $controls.RamReserve.IsChecked = $settings.StagingReserve
+@@ -202,6 +204,7 @@ function Get-MenuSettings {
+         Textures = $budget
+         Panel = [bool]$controls.PanelEnabled.IsChecked
+         FrameGen = [bool]$controls.FrameGen.IsChecked
++        LimitarFps30 = [bool]$controls.LimitarFps30.IsChecked
+         NvidiaFrameGen = [string]$controls.NvidiaFrameGen.SelectedItem.Tag
+         NvidiaReflex = [bool]$controls.NvidiaReflex.IsChecked
+         StagingReserve = [bool]$controls.RamReserve.IsChecked
+@@ -374,7 +377,7 @@ function Start-MenuTask([bool]$Warm) {
+         if ($graphics -and $graphics.Vendor -eq 'NVIDIA') {
+             $launch = New-LxNvidiaLaunch $value $graphics $script:LastLog -Warm:$Warm
+             $script:ActiveRun = if ($Warm) {
+-                Start-LxTool $launch.Profile $script:LastLog @('warm','--used','--jobs','3') $launch.Binary
++                Start-LxTool $launch.Profile $script:LastLog @('warm','--used','--jobs',$launch.Profile.JAXE_PIPELINE_WORKERS) $launch.Binary
+             } else { Start-LxRuntime $launch $script:LastLog }
+         } elseif ($Amd) {
+             $perfilAmd = $value
+@@ -394,12 +397,12 @@ function Start-MenuTask([bool]$Warm) {
+                 -EnvioAntecipado:$otimizar -CopiasOrdenadasGpu:$otimizar -PoolSnapshots:$otimizar `
+                 -ApresentacaoAdiantada:$testarApresentacao -FrameGenParalelo:$testarApresentacao `
+                 -CacheTexturasRecentes:$testarMemoria -DescritoresCompactos:$testarMemoria `
+-                -LimiteShaders 5000 -Compiladores 5 -PortableAdapter $graphics.Name @argumentosImagem
++                -LimiteShaders 5000 -Compiladores $(if ($script:LxPortable) { 2 } else { 5 }) -PortableAdapter $graphics.Name @argumentosImagem
+         } else {
+             Assert-LxRuntime -Laboratorio:$Laboratorio
+             $launch = New-LxLaunch $value -Laboratorio:$Laboratorio
+             if ($Warm) {
+-                $script:ActiveRun = Start-LxTool $launch.Profile $script:LastLog @('warm','--used','--jobs','3') $launch.Binary
++                $script:ActiveRun = Start-LxTool $launch.Profile $script:LastLog @('warm','--used','--jobs',$launch.Profile.JAXE_PIPELINE_WORKERS) $launch.Binary
+             } else {
+                 Initialize-LxSave $script:LxSave (Join-Path $script:LxFallback 'Jogo-Belobug-PosPrologo')
+                 $script:ActiveRun = Start-LxRuntime $launch $script:LastLog

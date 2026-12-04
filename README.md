@@ -34,3 +34,7 @@ Get-FileHash -LiteralPath ".\lx_amd-portavel-publico\dados\bcpack-tables.bin" -A
 O perfil inicial gera imagem em 1080p com Nitidez FSR e Frame Generation. **Preparar shaders** reaproveita os pipelines registrados em partidas anteriores. Consulte os logs pelo menu se a inicialização falhar. A estabilidade em movimento, o consumo de memória e as texturas ainda estão em teste.
 
 O código correspondente e as licenças dos componentes acompanham cada lançamento.
+
+## Laboratório de texturas
+
+A revisão `dc121f7` recuperou as texturas das bombas no perfil de teste para a RX 7600 e incorpora duas correções do Darner. O guia tem os resultados e os passos para aplicar o patch ao motor. [Guia do laboratório](GUIA-LABORATORIO.md).

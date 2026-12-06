@@ -1,26 +1,38 @@
-# Como atualizar o lx_amd portátil
+# Como atualizar o LX portátil
 
-## Atualizar pelo menu
+Confira as notas do lançamento. Elas indicam se a versão usa o **canal assinado** do launcher ou a **instalação manual pela página do GitHub**. O mesmo `lx_amd-portavel-publico.exe` oferece os perfis Radeon e GeForce. [Versões do LX](https://github.com/lxferramentas/lx_amd/releases).
 
-1. Feche o jogo e abra `lx_amd-portavel-publico.exe` com internet.
-2. No menu da Prévia 4 ou posterior, clique em **Verificar atualizações**. Aguarde a mensagem de instalação.
-3. Feche o menu e abra o mesmo EXE de novo. Confira a versão abaixo de **lx_amd**.
-4. Em **Placa de vídeo**, escolha a Radeon ou GeForce que você quer usar se o PC tiver placas de ambos os fabricantes. O modo GeForce está em prévia experimental.
+## Instalar uma prévia manual
 
-O EXE também consulta o canal assinado em segundo plano, com intervalo de duas horas entre consultas. Nas prévias 2 e 3, use o comando abaixo no PowerShell aberto na pasta do EXE para verificar na hora. A instalação segue a mesma regra de reabertura.
+1. Feche o jogo e o launcher.
+2. Em **Assets**, baixe `lx_amd-portavel-publico.exe`. Os ZIPs de código-fonte servem para consulta e compilação.
+3. Substitua o EXE antigo na mesma pasta. Os perfis, as partidas e os caches ficam em `lx_amd-portavel-publico\dados`.
+4. Reabra o EXE e confira a versão mostrada no launcher. Confirme a GPU e o preset Series S ou X antes de jogar.
+
+Para uma primeira instalação, veja a seleção da pasta do jogo e a importação da tabela BCPack. [Instalação no PC](README.md#instalação-no-pc).
+
+## Atualizar pelo canal assinado
+
+Feche o jogo, abra o EXE e clique em **Verificar atualizações**. Após a instalação, feche o menu e reabra o mesmo EXE. O launcher consulta o canal assinado em segundo plano e também aceita este comando no PowerShell, na pasta do EXE.
 
 ```powershell
 .\lx_amd-portavel-publico.exe --atualizar
 ```
 
-## Primeira instalação ou troca da Prévia 1
+## Reaproveitar o cache
 
-1. Abra a página de lançamentos e baixe `lx_amd-portavel-publico.exe` nos arquivos da última prévia publicada. [Lançamentos do lx_amd](https://github.com/lxferramentas/lx_amd/releases).
-2. Se já usa o portátil, feche o jogo e salve o novo EXE na pasta em que fica o anterior. A pasta `lx_amd-portavel-publico\dados` guarda suas configurações, partidas e o cache de shaders.
-3. Abra o EXE. Em uma instalação nova, selecione sua pasta de jogo e siga os requisitos do guia de instalação. [Guia de instalação](https://github.com/lxferramentas/lx_amd#instalação-no-pc).
+**Jogar** usa os pipelines compatíveis que já estão no disco. Para aquecer o cache manualmente, use **Preparar shaders**. **Preparar catálogo completo** leva mais tempo. Um novo driver, outro motor ou uma área ainda inédita pode exigir alguns pipelines a mais.
 
-## Voltar uma versão
+## Voltar a uma versão instalada
 
-Feche o jogo. No PowerShell da pasta do EXE, rode `.\lx_amd-portavel-publico.exe --voltar` e abra o portátil novamente. Isso pausa a atualização automática. Use `--atualizar` quando quiser voltar a consultar o canal.
+Feche o jogo e, na pasta do EXE, execute o comando abaixo. Depois reabra o portátil. Esse modo pausa a atualização automática. Para voltar a consultar o canal assinado, use `--atualizar`.
 
-As versões do canal assinado ficam na página de lançamentos. [Lançamentos do lx_amd](https://github.com/lxferramentas/lx_amd/releases).
+```powershell
+.\lx_amd-portavel-publico.exe --voltar
+```
+
+Se o menu informar que não há versão anterior instalada, baixe o EXE daquela prévia nos Assets e use o procedimento manual. [Arquivos por versão](https://github.com/lxferramentas/lx_amd/releases).
+
+## Registrar um erro
+
+Abra **Logs**. Inclua a versão do LX, GPU e driver, preset, resolução e se o FG estava ligado ao reproduzir o erro. [Diagnóstico](README.md#diagnóstico).

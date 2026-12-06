@@ -1,44 +1,47 @@
-# lx_amd
+# LX AMD e LX NVIDIA
 
-Launcher portátil para AMD Radeon e NVIDIA GeForce no Windows x64. A opção GeForce é experimental.
-
-## Requisitos
-
-- Windows 10 ou 11 de 64 bits, processador com AVX2 e GPU com DirectX 12, Shader Model 6.6 e mesh shaders. O motor Radeon parte da série RX 6000.
-- PowerShell 7.4 ou superior. [Instalação oficial da Microsoft](https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-windows).
-- Uma instalação compatível do jogo e uma pasta gravável para o lx_amd.
+O LX é um launcher portátil para Windows x64. Ele seleciona o motor de compatibilidade para AMD Radeon ou NVIDIA GeForce e organiza configurações, partidas, cache e logs. Você indica os arquivos de uma instalação compatível que já possui.
 
 ## Instalação no PC
 
-1. Baixe `lx_amd-portavel-publico.exe` e salve-o em uma pasta sua, como `D:\Jogos\lx_amd\`. [Lançamentos do lx_amd](https://github.com/lxferramentas/lx_amd/releases).
-2. Abra o EXE uma vez. Ele cria a pasta `lx_amd-portavel-publico` ao lado do arquivo e abre o menu.
-3. Baixe `bcpack-tables.bin` e clique em **Importar BCPack**. Você também pode copiar o arquivo para `lx_amd-portavel-publico\dados\`. [Baixar bcpack-tables.bin](https://git.gtahub.st/github/eikkapine--victory-amd/raw/commit/3592b6a07c2c2a13ec714b74f5cf76fb851e1174/crates/jaxe-formats/src/bcpack-tables.bin).
-4. No menu do lx_amd, clique em **Procurar** e selecione a pasta da sua instalação que contém `game_scarlett_master.exe`. Salve as configurações para guardar o caminho e clique em **Jogar**.
+1. Abra **Assets** na página da versão e baixe `lx_amd-portavel-publico.exe`. Os ZIPs de código-fonte servem para consulta e compilação. [Versões do LX](https://github.com/lxferramentas/lx_amd/releases).
+2. Abra o EXE em uma pasta gravável, por exemplo `D:\Jogos\LX\`. O launcher cria `lx_amd-portavel-publico` ao lado do EXE.
+3. Use **Importar BCPack** para selecionar `bcpack-tables.bin` se o launcher solicitar a tabela. [Arquivo de referência](https://git.gtahub.st/github/eikkapine--victory-amd/raw/commit/3592b6a07c2c2a13ec714b74f5cf76fb851e1174/crates/jaxe-formats/src/bcpack-tables.bin).
+4. Use **Procurar** para selecionar a pasta que contém `game_scarlett_master.exe`. Escolha a GPU em **Placa de vídeo** se o PC tiver mais de uma. Salve o perfil e clique em **Jogar**.
 
-Confirme a estrutura da pasta de dados.
+## Compatibilidade
 
-```text
-lx_amd-portavel-publico/
-└── dados/
-    └── bcpack-tables.bin
-```
+| Item | Requisito ou estado |
+| --- | --- |
+| Windows | Windows 10 ou 11 de 64 bits e PowerShell 7.4 ou superior. |
+| Processador | x64 com AVX2. |
+| GPU | DirectX 12, Shader Model 6.6 e mesh shaders. |
+| LX AMD | Radeon RX 6000 ou posterior. Há testes de jogo na RX 7600. A estabilidade nas outras placas varia com modelo, driver e preset. |
+| LX NVIDIA | Modo experimental para GeForce RTX. A validação do pacote e dos perfis foi concluída. Consulte as notas da versão para o estado do teste em RTX. |
 
-O SHA-256 esperado da tabela é `1F1D4760419202BB5672F0C428CE51E456B5D08FBAEC8F371D043FD94E01C36B`. Para conferir, abra o PowerShell na pasta do EXE e execute o comando abaixo.
+[Instalação oficial do PowerShell](https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-windows).
+
+## Configurações de jogo
+
+- **Series S** é o ponto de partida para GPUs de 8 GB. **Series X** costuma exigir mais VRAM. Use o mesmo preset e a mesma resolução para comparar duas versões.
+- **Geração de quadros** pode ser desativada no perfil. O painel F3 distingue FPS nativo de quadros gerados. **Limitar a 30 FPS nativos** é uma opção separada.
+- **Jogar** carrega pipelines sob demanda e reaproveita o cache compatível. **Preparar shaders** aquece parte do catálogo. **Preparar catálogo completo** trabalha na lista inteira.
+- A primeira visita a uma área ou uma troca de motor, driver ou shaders pode exigir novos pipelines. Preserve a pasta de dados para reaproveitar o cache compatível.
+
+## Atualização, cache e partidas
+
+Feche o jogo e o launcher. Para uma prévia manual, substitua apenas `lx_amd-portavel-publico.exe` na mesma pasta e abra de novo. Preserve `lx_amd-portavel-publico\dados`, onde ficam perfis, partidas e caches. As notas de cada versão dizem se ela está no canal **Verificar atualizações** ou se requer o EXE dos Assets. [Guia de atualização e retorno](COMO-ATUALIZAR.md).
+
+## Diagnóstico
+
+Abra **Logs** no launcher. Ao relatar um crash, tela preta ou compilação demorada, informe a versão do LX, o modelo da GPU, o driver, a RAM, a VRAM, o preset, a resolução e o estado da geração de quadros. Anexe `erros.log`, `jogo.log` e `dxr-perfil.json`, se gerado. Oculte nomes e caminhos pessoais antes de compartilhar.
+
+### Conferir a tabela BCPack
+
+O local esperado é `lx_amd-portavel-publico\dados\bcpack-tables.bin`. O SHA-256 da tabela referenciada acima é `1F1D4760419202BB5672F0C428CE51E456B5D08FBAEC8F371D043FD94E01C36B`.
 
 ```powershell
 Get-FileHash -LiteralPath ".\lx_amd-portavel-publico\dados\bcpack-tables.bin" -Algorithm SHA256
 ```
 
-## Primeira escolha da placa de vídeo
-
-Selecione a placa em **Placa de vídeo**. Se o PC tiver Radeon e GeForce, escolha qual delas usar. A RX 7600 foi detectada e validada neste PC. O motor NVIDIA compilou e passou nos testes do pacote e da seleção de placa, com teste de jogo em GeForce ainda pendente.
-
-## Perfil inicial
-
-O perfil inicial gera imagem em 1080p com Nitidez FSR e Frame Generation. **Preparar shaders** reaproveita os pipelines registrados em partidas anteriores. Consulte os logs pelo menu se a inicialização falhar. A estabilidade em movimento, o consumo de memória e as texturas ainda estão em teste.
-
-O código correspondente e as licenças dos componentes acompanham cada lançamento.
-
-## Como atualizar
-
-Veja a instalação em outro PC, a atualização pela internet e a opção de voltar à versão anterior. [Passo a passo para atualizar o portátil](COMO-ATUALIZAR.md).
+O código-fonte correspondente e as licenças acompanham cada release.

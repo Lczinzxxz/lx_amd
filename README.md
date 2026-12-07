@@ -1,4 +1,10 @@
-# LX AMD e LX NVIDIA
+<h1 align="center">LX AMD e LX NVIDIA</h1>
+<p align="center">Launcher portátil para Windows x64<br>AMD Radeon · NVIDIA GeForce RTX em modo experimental</p>
+<p align="center">
+  <a href="https://github.com/lxferramentas/lx_amd/releases"><strong>Baixar o LX AMD</strong></a>
+  · <a href="https://youtu.be/aZm6Bp1PY_k">Ver tutorial de instalação</a>
+  · <a href="https://discord.gg/4tRxubzWq">Entrar no Discord</a>
+</p>
 
 O LX é um launcher portátil para Windows x64. Ele seleciona o motor de compatibilidade para AMD Radeon ou NVIDIA GeForce e organiza configurações, partidas, cache e logs. Você indica os arquivos de uma instalação compatível que já possui.
 

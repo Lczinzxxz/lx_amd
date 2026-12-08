@@ -1,13 +1,13 @@
 # Como atualizar o LX portátil
 
-Confira as notas do lançamento. Elas indicam se a versão usa o **canal assinado** do launcher ou a **instalação manual pela página do GitHub**. O mesmo `lx_amd-portavel-publico.exe` oferece os perfis Radeon e GeForce. [Versões do LX](https://github.com/lxferramentas/lx_amd/releases).
+Para ativar a edição oficial 0.1.0.22, baixe o EXE no GitHub e substitua o anterior uma vez. Esse passo também vale para quem usava a Prévia 22. O mesmo `lx_amd-portavel-publico.exe` oferece os perfis Radeon e GeForce. [Versões do LX](https://github.com/lxferramentas/lx_amd/releases).
 
-## Instalar uma prévia manual
+## Instalar pelo GitHub
 
 1. Feche o jogo e o launcher.
 2. Em **Assets**, baixe `lx_amd-portavel-publico.exe`. Os ZIPs de código-fonte servem para consulta e compilação.
 3. Substitua o EXE antigo na mesma pasta. Os perfis, as partidas e os caches ficam em `lx_amd-portavel-publico\dados`.
-4. Reabra o EXE e confira a versão mostrada no launcher. Confirme a GPU e o preset Series S ou X antes de jogar.
+4. Reabra o EXE e confira **Versão 0.1.0.22** abaixo da marca na tela inicial. Confirme a GPU e o preset Series S ou X antes de jogar.
 
 Para uma primeira instalação, veja a seleção da pasta do jogo e a importação da tabela BCPack. [Instalação no PC](README.md#instalação-no-pc).
 
@@ -31,7 +31,7 @@ Feche o jogo e, na pasta do EXE, execute o comando abaixo. Depois reabra o port�
 .\lx_amd-portavel-publico.exe --voltar
 ```
 
-Se o menu informar que não há versão anterior instalada, baixe o EXE daquela prévia nos Assets e use o procedimento manual. [Arquivos por versão](https://github.com/lxferramentas/lx_amd/releases).
+O retorno usa as versões disponíveis no próprio PC. O GitHub oferece a edição oficial atual. [Arquivos da versão](https://github.com/lxferramentas/lx_amd/releases/latest).
 
 ## Registrar um erro
 

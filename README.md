@@ -36,7 +36,7 @@ O LX é um launcher portátil para Windows x64. Ele seleciona o motor de compati
 
 ## Atualização, cache e partidas
 
-Feche o jogo e o launcher. Para instalar a versão numerada, substitua apenas `lx_amd-portavel-publico.exe` na mesma pasta e abra de novo. Preserve `lx_amd-portavel-publico\dados`, onde ficam perfis, partidas e caches. A tela inicial mostra a versão ativa. Baixe o EXE da edição oficial 0.1.0.22 uma vez para ativar a nova interface. Depois, use **Verificar atualizações**. [Guia de atualização e retorno](COMO-ATUALIZAR.md).
+Feche o jogo e o launcher. Para instalar a versão numerada, substitua apenas `lx_amd-portavel-publico.exe` na mesma pasta e abra de novo. Preserve `lx_amd-portavel-publico\dados`, onde ficam perfis, partidas e caches. A tela inicial mostra a versão ativa. Baixe o EXE da edição 0.1.0.23 para instalação manual, ou use **Verificar atualizações** no launcher. [Guia de atualização e retorno](COMO-ATUALIZAR.md).
 
 ## Diagnóstico
 

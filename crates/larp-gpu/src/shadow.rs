@@ -106,6 +106,9 @@ pub(crate) struct Shadow {
     seen: AtomicU64,
     /// A window of title memory outside buffers, not a title buffer's copy.
     window: bool,
+    /// Made in the PC's memory because the card had no room by the layer's budget
+    /// (`crate::memrecover`).
+    away: bool,
     /// `buffer` is in the card's memory and `data` maps it there
     /// (write-combined, over the bus): the CPU writes it and must not read
     /// it ([`WINDOW_MAPPED_MOST`]).
@@ -377,6 +380,76 @@ pub(crate) fn card_hash_bytes(size: u64) -> u64 {
     (size / PIECE as u64 + 2) * 16
 }
 
+thread_local! {
+    /// The last [`card_for`] of this thread gave none for want of room.
+    static NO_ROOM: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Copies made in the PC's memory for want of room (`LARP_MEM_RECOVER`).
+static AWAY: Mutex<Vec<std::sync::Weak<Shadow>>> = Mutex::new(Vec::new());
+
+/// Whether such a copy is alive.
+pub(crate) fn any_away() -> bool {
+    AWAY.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|w| w.strong_count() > 0)
+}
+
+/// Lets title buffer copies that are away and that nothing but their table holds leave it,
+/// `left` bytes at most (the first whatever its size); the next read makes each again, on the
+/// card (`crate::memrecover`). Returns the bytes let go.
+pub(crate) fn recover(left: u64) -> u64 {
+    if !crate::host::host_ram_ok() {
+        return 0;
+    }
+    let away: Vec<Arc<Shadow>> = {
+        let mut list = AWAY.lock().unwrap_or_else(|e| e.into_inner());
+        list.retain(|w| w.strong_count() > 0);
+        list.iter().filter_map(std::sync::Weak::upgrade).collect()
+    };
+    let mut spent = 0u64;
+    for copy in away {
+        let bytes = copy.len.next_multiple_of(1 << 16);
+        if !crate::memrecover::takes(left, spent, bytes) {
+            continue;
+        }
+        // Room by the rule that placed it, and under the most the card takes.
+        let room = crate::cardmem::figures().is_some_and(|f| (f.budget / 10 * 8).saturating_sub(f.used) >= spent + bytes);
+        if !room || CARD_BYTES[0].load(Ordering::Relaxed) + bytes > card_most() {
+            continue;
+        }
+        // Two holders: the table and this pass.
+        let idle = |c: &Arc<Shadow>| {
+            Arc::strong_count(c) == 2
+                && crate::host::references(&c.buffer) == 1
+                && !c.writes_pending()
+                && !crate::host::flights_write(c.start as usize, (c.start + c.len) as usize)
+        };
+        if !idle(&copy) {
+            continue;
+        }
+        let start = copy.start;
+        let old = {
+            let mut map = buffers_mut();
+            let entry = map
+                .range_mut((start, 0)..=(start, usize::MAX))
+                .map(|(_, entry)| entry)
+                .find(|entry| entry.shadow.as_ref().is_some_and(|s| Arc::ptr_eq(s, &copy)));
+            // Asked again under the lock: no lookup takes the copy now.
+            match entry {
+                Some(entry) if idle(&copy) => {
+                    crate::descriptor::stage::changed(start, entry.end);
+                    entry.shadow.take()
+                }
+                _ => None,
+            }
+        };
+        if let Some(old) = old {
+            spent += bytes;
+            crate::host::retire(old);
+        }
+    }
+    spent
+}
+
 /// A buffer of `size` bytes in the card's memory for a title buffer's
 /// copy, if the copy is to be there: the size is at least [`CARD_LEAST`]
 /// and below 1 GiB (the compare counts in 32 bits), and the
@@ -399,6 +472,7 @@ fn card_for(size: u64) -> Option<ID3D12Resource> {
     // Only while the card has room by the layer's budget
     // (`crate::cardmem::may_place`), and [`CARD_MOST`] at most.
     if !crate::cardmem::may_place(size) {
+        NO_ROOM.set(true);
         return None;
     }
     if CARD_BYTES[0].fetch_add(size, Ordering::Relaxed) + size > most {
@@ -2302,6 +2376,7 @@ impl Shadow {
             card: None,
             seen: AtomicU64::new(u64::MAX),
             window: false,
+            away: false,
             mapped: false,
             owned: false,
             taken: false,
@@ -5250,6 +5325,8 @@ fn lookup(address: u64, len: u64, end: u64) -> Option<Arc<Shadow>> {
         // The registry holds only a Weak and prunes losing candidates.
         if copy.card.is_some() {
             note_carded_in(&CARDED, &copy);
+        } else if copy.away && crate::memrecover::on() {
+            note_carded_in(&AWAY, &copy);
         }
         let mut candidate = Some(copy);
         // If staging failed, only an already-zeroed candidate may be stored.
@@ -5407,6 +5484,7 @@ fn fed_for(start: u64, len: u64, from: u64, to: u64) -> Option<Arc<Shadow>> {
 fn mirrored(start: u64, len: u64) -> Option<Shadow> {
     let size = len.next_multiple_of(1 << 16);
     let host = host()?;
+    NO_ROOM.set(false);
     let ((buffer, data), on_card) = staging_pool::acquire(
         size,
         || host.shared_buffer(crate::hostmem::Pool::Copies, size),
@@ -5439,6 +5517,7 @@ fn mirrored(start: u64, len: u64) -> Option<Shadow> {
     if card.is_none() && size < CARD_LEAST {
         SMALL[0].fetch_add(1, Ordering::Relaxed);
     }
+    shadow.away = card.is_none() && NO_ROOM.get();
     shadow.card = card;
     Some(shadow)
 }

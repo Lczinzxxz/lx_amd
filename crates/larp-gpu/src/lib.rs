@@ -55,6 +55,7 @@ pub mod cardmem;
 mod cardheld;
 mod hostmem;
 mod lowram;
+mod memrecover;
 mod ahead;
 mod drivercache;
 mod poolheap;

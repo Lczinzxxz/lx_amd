@@ -1349,6 +1349,7 @@ fn should_sweep_before_submit(behind: bool, now: u64, last_swept: u64) -> bool {
 /// names any more (copies of windows of title memory).
 fn sweep() {
     tick();
+    crate::memrecover::tick();
     // Staged views, every few frames (`crate::descriptor::stage`).
     crate::descriptor::stage::sweep();
     static LAST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);

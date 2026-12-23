@@ -52,6 +52,7 @@ mod heaps;
 mod hitch;
 mod sparse;
 pub mod cardmem;
+mod cardheld;
 mod hostmem;
 mod lowram;
 mod ahead;

@@ -365,6 +365,10 @@ fn look() -> (Option<Figures>, u64) {
         return (l.figures, l.heaps);
     }
     let asked = ASKED.load(Relaxed);
+    // What the card really holds of ours, where the system counts more (`LARP_CARD_RESIDENT`,
+    // read on a thread of its own): the budget goes by the lower of the two.
+    crate::cardheld::start();
+    let held = crate::cardheld::room();
     let previous = l.figures;
     l.figures = crate::host::host().and_then(|h| {
         let [system, used, ..] = h.video_memory()?;
@@ -376,7 +380,7 @@ fn look() -> (Option<Figures>, u64) {
             system
         };
         Some(Figures {
-            budget: if asked == 0 { system } else { system.min(asked) },
+            budget: crate::cardheld::budget_with_room(if asked == 0 { system } else { system.min(asked) }, held),
             system,
             used,
         })
@@ -812,6 +816,9 @@ fn summary(level: u32, pool: u64, pool_budget: u64, refused: u64) {
         held_for_lists_mb = mb(held_bytes),
         held_for_lists_peak_mb = mb(held_peak),
         held_for_lists_total_mb = mb(held_total),
+        on_card_mb = crate::cardheld::seen().map(|[on, _]| mb(on)),
+        off_card_mb = crate::cardheld::seen().map(|[_, off]| mb(off)),
+        card_room_mb = crate::cardheld::room().map(mb),
         "card memory summary"
     );
 }

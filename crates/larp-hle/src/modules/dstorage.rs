@@ -34,6 +34,7 @@ use std::time::Duration;
 use larp_formats::bcpack::{self, Tables};
 use larp_gpu::mips::Destination;
 
+mod catchup;
 mod control_glyphs;
 mod destinations;
 mod inflated;
@@ -547,9 +548,19 @@ type Array = *mut Instance<StatusArray>;
 extern "system" fn status_result(this: Array, index: u32) -> HRESULT {
     // SAFETY: an array we created and the title still holds.
     let entries = &unsafe { &*this }.state.entries;
-    entries
+    let result = entries
         .get(index as usize)
-        .map_or(E_INVALIDARG, |e| e.load(Ordering::Acquire))
+        .map_or(E_INVALIDARG, |e| e.load(Ordering::Acquire));
+    if result == E_PENDING {
+        // The title waits: late requests' workers are looked at.
+        catchup::look();
+        if catchup::call_for_help()
+            && let Some(scheduler) = scheduler()
+        {
+            scheduler.help.notify_one();
+        }
+    }
+    result
 }
 
 /// The title polls this (entry 0, a `Sleep(1)` loop) and never
@@ -588,6 +599,8 @@ struct Scheduler {
     work: Condvar,
     /// A request finished (for full queues and `close`).
     finished: Condvar,
+    /// Requests pile up or are late: the helpers take some ([`catchup::needs_help`]).
+    help: Condvar,
 }
 
 /// Priority weights per class (low, normal, high and real-time), as the
@@ -626,6 +639,12 @@ struct Lanes {
     clock: [u64; PRIORITY_CLASSES],
     now: u64,
     lane_now: [u64; PRIORITY_CLASSES],
+    /// Submitted reads no worker has taken, over every lane.
+    waiting: usize,
+    /// The least bytes to a status entry go first (`LARP_DSTORAGE_URGENT`), and the reads
+    /// started so.
+    urgent: bool,
+    turns: u64,
 }
 
 /// A queue's requests in the scheduler.
@@ -641,6 +660,10 @@ struct Lane {
     /// entries not written, reads running, and failures not yet reported.
     reads: VecDeque<(u64, QueuedRequest, Stamp, Option<Destination>)>,
     statuses: VecDeque<(u64, Status)>,
+    /// Bytes of the reads not started before each status entry that has any, by its sequence
+    /// number; and of those after the last one.
+    batches: VecDeque<(u64, u64)>,
+    loose: u64,
     /// Reads running, each with its destination range if it names an
     /// address ([`Request::address_destination`]).
     running: BTreeMap<u64, Option<(usize, usize)>>,
@@ -688,9 +711,13 @@ fn scheduler() -> Option<&'static Scheduler> {
                     clock: [0; PRIORITY_CLASSES],
                     now: 0,
                     lane_now: [0; PRIORITY_CLASSES],
+                    waiting: 0,
+                    urgent: catchup::policy().urgent,
+                    turns: 0,
                 }),
                 work: Condvar::new(),
                 finished: Condvar::new(),
+                help: Condvar::new(),
             })
         })
         .as_ref()?;
@@ -709,19 +736,28 @@ fn scheduler() -> Option<&'static Scheduler> {
             .map(|n| n.clamp(1, 64))
             .unwrap_or(default_workers);
         let started = (0..workers)
-            .filter(|i| {
+            .filter(|&i| {
                 std::thread::Builder::new()
                     .name(format!("dstorage {i}"))
-                    .spawn(|| work(scheduler))
+                    .spawn(move || work(scheduler, i, false))
                     .is_ok()
             })
             .count();
         STARTED_OK.store(started > 0, std::sync::atomic::Ordering::Release);
+        WORKERS.store(started, Ordering::Relaxed);
         if started == 0 {
             tracing::error!("dstorage: failed to start any worker thread");
             return;
         }
-        tracing::info!(workers = started, "dstorage: workers");
+        let helpers = (0..catchup::policy().helpers)
+            .filter(|&i| {
+                std::thread::Builder::new()
+                    .name(format!("dstorage helper {i}"))
+                    .spawn(move || work(scheduler, workers + i, true))
+                    .is_ok()
+            })
+            .count();
+        tracing::info!(workers = started, helpers, "dstorage: workers");
         #[cfg(feature = "diagnostics")]
         larp_gpu::on_report(stats::report);
     });
@@ -735,6 +771,21 @@ impl Scheduler {
     fn lock(&self) -> MutexGuard<'_, Lanes> {
         self.lanes.lock().unwrap_or_else(|e| e.into_inner())
     }
+
+    /// Wakes the helpers where they are needed: one, or all (`every`).
+    fn call_help(&self, lanes: &Lanes, every: bool) {
+        if catchup::policy().helpers != 0 && needs_help(lanes) {
+            if every { self.help.notify_all() } else { self.help.notify_one() }
+        }
+    }
+}
+
+/// Workers that always take requests (for [`catchup::needs_help`]).
+static WORKERS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+fn needs_help(lanes: &Lanes) -> bool {
+    let age = lanes.oldest_waiting().map(|s| s.at().elapsed());
+    catchup::needs_help(lanes.waiting, age, WORKERS.load(Ordering::Relaxed))
 }
 
 /// Keeps BCPack requests' decoded bytes in `dir` (a folder of the cache)
@@ -757,7 +808,9 @@ fn depth_now() -> (usize, usize) {
 }
 
 /// A worker: runs the next read of the most deserving queue.
-fn work(scheduler: &'static Scheduler) {
+/// A `helper` ([`catchup`]), the `slot`th thread of the pool, takes them only while the others
+/// need it.
+fn work(scheduler: &'static Scheduler, slot: usize, helper: bool) {
     use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_NORMAL};
     // SAFETY: the pseudo-handle names this worker only. NORMAL, not below, so Windows never
     // starves world/map streaming behind the title's threads on 6C/12T CPUs (MiniXS#501).
@@ -769,14 +822,29 @@ fn work(scheduler: &'static Scheduler) {
         // SAFETY: as above.
         unsafe { SetThreadPriority(GetCurrentThread(), priority) };
     }
+    catchup::enter(slot);
     let mut lanes = scheduler.lock();
     loop {
-        let Some(job) = lanes.start() else {
-            lanes = scheduler.work.wait(lanes).unwrap_or_else(|e| e.into_inner());
+        let job = if helper && !needs_help(&lanes) { None } else { lanes.start() };
+        let Some(job) = job else {
+            if helper {
+                // Its buffers are not held while it sleeps.
+                PLAIN_FILE_SCRATCH.with_borrow_mut(|b| *b = Vec::new());
+                PACKED_SCRATCH.with_borrow_mut(|b| *b = Vec::new());
+            }
+            let signal = if helper { &scheduler.help } else { &scheduler.work };
+            lanes = signal.wait(lanes).unwrap_or_else(|e| e.into_inner());
             continue;
         };
+        scheduler.call_help(&lanes, false);
         drop(lanes);
+        catchup::runs(slot, Some(job.queued.at()));
+        catchup::look();
         lanes = run_job(scheduler, job, execute, larp_gpu::mips::landed);
+        catchup::runs(slot, None);
+        drop(lanes);
+        catchup::look();
+        lanes = scheduler.lock();
         // The read is finished and published; before the next one the worker leaves the
         // processors to the translators a submission waits for (`LARP_DSTORAGE_YIELD_MS`,
         // from Bogdy V2.4.0; off by default).
@@ -889,6 +957,19 @@ fn worker_panic_message(payload: &(dyn std::any::Any + Send)) -> &str {
 }
 
 impl Lanes {
+    /// When the oldest read no worker has taken was submitted: the first of some lane, as a
+    /// lane's are in the order of their Submits.
+    fn oldest_waiting(&self) -> Option<Stamp> {
+        self.lanes.values().filter_map(|l| l.reads.front()).map(|r| r.2).min_by_key(|s| s.at())
+    }
+
+    /// The reads waiting have changed: said to the look for late requests.
+    fn waiting_changed(&self) {
+        if catchup::policy() != catchup::Policy::default() {
+            catchup::waits(self.oldest_waiting().map(Stamp::at));
+        }
+    }
+
     /// Starts a lane's front read in virtual-time order. A large read that is
     /// waiting for space may let a bounded number of shorter reads through.
     fn start(&mut self) -> Option<Job> {
@@ -903,10 +984,19 @@ impl Lanes {
         let staged = self.staged;
         let capacity = self.staging;
         let fits = |bytes: u64| staged == 0 || staged.saturating_add(bytes) <= capacity;
+        // Within a class: the lane that has started the fewest bytes; on request
+        // (`LARP_DSTORAGE_URGENT`), the one nearest its next status entry, or the oldest read.
+        let urgent = self.urgent;
+        let oldest = self.turns % catchup::OLDEST_EVERY == catchup::OLDEST_EVERY - 1;
+        let order = |l: &Lane| match (urgent, oldest) {
+            (false, _) => l.clock,
+            (true, false) => l.bytes_to_status(),
+            (true, true) => 0,
+        };
         let available = || {
             self.lanes.iter().filter_map(|(&id, lane)| {
                 let (seq, request, ..) = lane.reads.front()?;
-                let rank = (clock[lane.class], lane.class, lane.clock, *seq);
+                let rank = (clock[lane.class], lane.class, order(lane), *seq);
                 Some((rank, id, *seq, staging_bytes(request)))
             })
         };
@@ -938,11 +1028,15 @@ impl Lanes {
         let staging = staging_bytes(&request);
         lane.running.insert(seq, request.address_destination());
         self.staged += staging;
-        let size = u64::from(request.destination_size.max(request.source_size)).max(1);
+        let size = cost_bytes(&request);
+        lane.batch_started(size);
         self.now = self.now.max(self.clock[class]);
         self.clock[class] += size * COST[class];
         self.lane_now[class] = self.lane_now[class].max(lane.clock);
         lane.clock += size;
+        self.waiting = self.waiting.saturating_sub(1);
+        self.turns += 1;
+        self.waiting_changed();
         Some(Job {
             lane: id,
             seq,
@@ -990,15 +1084,23 @@ impl Lanes {
             let seq = self.next_seq;
             self.next_seq += 1;
             match command {
-                Command::Read(request, into) => lane.reads.push_back((seq, request, now, into)),
+                Command::Read(request, into) => {
+                    lane.loose += cost_bytes(&request);
+                    self.waiting += 1;
+                    lane.reads.push_back((seq, request, now, into));
+                }
                 Command::Status(mut status) => {
                     status.submitted = now;
+                    if lane.loose > 0 {
+                        lane.batches.push_back((seq, std::mem::take(&mut lane.loose)));
+                    }
                     lane.statuses.push_back((seq, status));
                 }
             }
         }
         lane.flush();
-        stats::depth(self.lanes.values().map(|l| l.reads.len()).sum());
+        stats::depth(self.waiting);
+        self.waiting_changed();
     }
 }
 
@@ -1011,9 +1113,30 @@ impl Lane {
             unsubmitted: Vec::new(),
             reads: VecDeque::new(),
             statuses: VecDeque::new(),
+            batches: VecDeque::new(),
+            loose: 0,
             running: BTreeMap::new(),
             failures: BTreeMap::new(),
             closed: false,
+        }
+    }
+
+    /// Bytes of reads still to start before the lane's next status entry that waits for any (of
+    /// all of them, where none does).
+    fn bytes_to_status(&self) -> u64 {
+        self.batches.front().map_or(self.loose, |b| b.1)
+    }
+
+    /// The first read of `size` ([`cost_bytes`]) started: it leaves its batch.
+    fn batch_started(&mut self, size: u64) {
+        match self.batches.front_mut() {
+            Some((_, left)) => {
+                *left = left.saturating_sub(size);
+                if *left == 0 {
+                    self.batches.pop_front();
+                }
+            }
+            None => self.loose = self.loose.saturating_sub(size),
         }
     }
 
@@ -1044,6 +1167,11 @@ impl Lane {
     }
 }
 
+/// What a request counts for between the lanes, in bytes.
+fn cost_bytes(request: &Request) -> u64 {
+    u64::from(request.destination_size.max(request.source_size)).max(1)
+}
+
 /// Staging bytes a request holds while it runs: what it buffers between
 /// the file and the destination. Plain file reads have a bounce buffer too;
 /// zlib before BCPack also holds the inflated source alongside the input.
@@ -1072,11 +1200,12 @@ fn close_lane(id: u64) {
     let mut dropped = Vec::new();
     let mut dropped_requests = Vec::new();
     let mut lanes = scheduler.lock();
-    let Lanes { lanes: queues, destinations, .. } = &mut *lanes;
+    let Lanes { lanes: queues, destinations, waiting, .. } = &mut *lanes;
     let Some(lane) = queues.get_mut(&id) else {
         return;
     };
     lane.closed = true;
+    *waiting = waiting.saturating_sub(lane.reads.len());
     for command in lane.unsubmitted.drain(..) {
         if let Command::Read(r, into) = command {
             destinations.remove(r.address_destination());
@@ -1093,7 +1222,10 @@ fn close_lane(id: u64) {
             dropped.push(into);
         }
     }
+    lane.batches.clear();
+    lane.loose = 0;
     lane.statuses.clear(); // releases their arrays
+    lanes.waiting_changed();
     while lanes.lanes.get(&id).is_some_and(|l| !l.running.is_empty()) {
         lanes = scheduler
             .finished
@@ -1351,7 +1483,9 @@ extern "system" fn submit(this: QueueRef) {
     let pending = lanes.lanes.get(&id).map_or(0, |l| l.unsubmitted.len());
     tracing::trace!(commands = pending, "dstorage: submit");
     lanes.submit(id);
+    scheduler.call_help(&lanes, true);
     drop(lanes);
+    catchup::look();
     // At most one read each can start: a worker per submitted command, not
     // the whole pool to contend for the lock and go back to sleep (a worker
     // that is running takes the next read itself when it finishes).
@@ -2112,6 +2246,9 @@ mod queue_tests {
             clock: [0; PRIORITY_CLASSES],
             now: 0,
             lane_now: [0; PRIORITY_CLASSES],
+            waiting: 0,
+            urgent: false,
+            turns: 0,
         };
         let request = Request {
             options: 0, destination: std::ptr::null_mut(), _page_offset: 0, destination_size: 1 << 20,
@@ -2147,6 +2284,9 @@ mod queue_tests {
             clock: [0, 1, 0, 0],
             now: 0,
             lane_now: [0; PRIORITY_CLASSES],
+            waiting: 0,
+            urgent: false,
+            turns: 0,
         };
         let read = |size| Request {
             options: 0, destination: std::ptr::null_mut(), _page_offset: 0, destination_size: size,
@@ -2195,6 +2335,9 @@ mod queue_tests {
             clock: [0; PRIORITY_CLASSES],
             now: 0,
             lane_now: [0; PRIORITY_CLASSES],
+            waiting: 0,
+            urgent: false,
+            turns: 0,
         };
         let request = Request {
             options: ZLIB | (1 << 1) | MEMORY_SOURCE, destination: std::ptr::null_mut(),
@@ -2217,6 +2360,7 @@ mod queue_tests {
         assert!(lanes.staged > 0);
         let scheduler = Scheduler {
             lanes: Mutex::new(lanes), work: Condvar::new(), finished: Condvar::new(),
+            help: Condvar::new(),
         };
 
         let mut landed_ok = None;

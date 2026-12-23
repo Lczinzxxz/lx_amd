@@ -153,11 +153,16 @@ mod off {
 
     /// When a request or status entry was submitted (nothing kept).
     #[derive(Clone, Copy)]
-    pub(crate) struct Stamp;
+    pub(crate) struct Stamp(std::time::Instant);
 
     impl Stamp {
         pub(crate) fn now() -> Stamp {
-            Stamp
+            Stamp(std::time::Instant::now())
+        }
+
+        /// The instant it stands for (`super::super::catchup`).
+        pub(crate) fn at(self) -> std::time::Instant {
+            self.0
         }
     }
 
@@ -189,6 +194,11 @@ mod on {
     impl Stamp {
         pub(crate) fn now() -> Stamp {
             Stamp(Instant::now())
+        }
+
+        /// The instant it stands for (`super::super::catchup`).
+        pub(crate) fn at(self) -> Instant {
+            self.0
         }
     }
 

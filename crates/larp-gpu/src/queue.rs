@@ -320,6 +320,8 @@ fn submit_cut(this: This, lists: &[This]) {
     crate::dlssfg::submitted(lists);
     if first < lists.len() {
         let parts = crate::list::detach_parts(&lists[first..]);
+        // The host queue these waits are on (`LARP_SUBMIT_MERGE`).
+        crate::list::waited_from(&parts, crate::queues::for_kind(queue(this).kind));
         static SEEN: AtomicU64 = AtomicU64::new(0);
         if SEEN.fetch_add(1, Ordering::Relaxed) < 8 {
             tracing::debug!(

@@ -12475,6 +12475,7 @@ impl Host {
         #[cfg(feature = "diagnostics")]
         let timed = !late && timing();
         let any_waits = PLANNED.with(|p| p.borrow().values().any(|v| matches!(v, Planned::Wait(..))));
+        let merge = late && crate::list::submit_merge();
         for (i, list) in runs.iter().enumerate() {
             #[cfg(feature = "diagnostics")]
             if timed {
@@ -12558,7 +12559,12 @@ impl Host {
             // wait for ends a group: the fence is signalled behind it, and
             // the write counts from there, not from the end of the flight.
             groups_of.push(ends.len());
-            if late && list.ends_at_write() {
+            // With `LARP_SUBMIT_MERGE`, only where a wait of the other host queue has named
+            // what it writes there.
+            if late
+                && list.ends_at_write()
+                && !(merge && crate::list::write_end_mergeable(&list.deferred().writes, queue))
+            {
                 ends.push(lists.len());
                 scopes.end();
             }

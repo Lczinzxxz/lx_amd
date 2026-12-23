@@ -563,6 +563,82 @@ fn waited_at(wait: &ValueWait) {
     }
 }
 
+/// `LARP_SUBMIT_MERGE=1` (read once, off unless set; Clancy 2.0, `b80896be`).
+pub(crate) fn submit_merge() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = std::env::var("LARP_SUBMIT_MERGE").is_ok_and(|v| matches!(v.trim(), "1" | "on" | "true"));
+        if on {
+            tracing::info!("gpu: a submission's lists in fewer calls where only their own queue waits (LARP_SUBMIT_MERGE)");
+        }
+        on
+    })
+}
+
+/// With `LARP_SUBMIT_MERGE`: per 8-byte word a wait has named, the host queues (a bit each)
+/// whose submissions stood at such a wait. As with [`WAITED`], the first frame's waits name the
+/// slots for the frames after.
+static WAITED_FROM: std::sync::Mutex<Option<std::collections::HashMap<u64, u8>>> = std::sync::Mutex::new(None);
+
+fn note_waited_from(words: &mut std::collections::HashMap<u64, u8>, address: u64, bytes: u64, queue: usize) {
+    if address == 0 || queue >= 8 {
+        return;
+    }
+    for word in (address & !7..address + bytes.max(1)).step_by(8) {
+        *words.entry(word).or_default() |= 1 << queue;
+    }
+}
+
+/// Whether a host queue other than `queue` waits for any of the `bytes` at `address`.
+fn waited_by_another(words: &std::collections::HashMap<u64, u8>, address: u64, bytes: u64, queue: usize) -> bool {
+    let own = if queue < 8 { 1u8 << queue } else { 0 };
+    (address & !7..address + bytes.max(1))
+        .step_by(8)
+        .any(|word| words.get(&word).is_some_and(|&queues| queues & !own != 0))
+}
+
+/// The waits in `parts` are given to host queue `queue` ([`WAITED_FROM`]).
+pub(crate) fn waited_from(parts: &Parts, queue: usize) {
+    if !submit_merge() || parts.iter().all(|p| p.0.is_empty()) {
+        return;
+    }
+    let mut from = WAITED_FROM.lock().unwrap_or_else(|e| e.into_inner());
+    let words = from.get_or_insert_with(Default::default);
+    for wait in parts.iter().flat_map(|p| p.0.iter()) {
+        let (address, bytes) = wait.place();
+        note_waited_from(words, address as u64, bytes as u64, queue);
+    }
+}
+
+/// Whether a submission to host queue `queue` may send a list that ends at a value write, and
+/// the lists after it, in one call with no fence signal behind the write: no wait of the other
+/// host queue has named any memory the list writes at its end. A waiter on `queue` itself is
+/// sent after this submission, and the CPU sees the write when the flight has landed.
+pub(crate) fn write_end_mergeable(writes: &[(usize, Written, usize)], queue: usize) -> bool {
+    let from = WAITED_FROM.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(words) = from.as_ref() else {
+        return true;
+    };
+    !writes.iter().any(|&(at, _, bytes)| waited_by_another(words, at as u64, bytes as u64, queue))
+}
+
+#[cfg(test)]
+mod waited_from_tests {
+    use super::{note_waited_from, waited_by_another};
+
+    #[test]
+    fn only_a_wait_of_the_other_queue_keeps_the_signal() {
+        let mut words = std::collections::HashMap::new();
+        assert!(!waited_by_another(&words, 0x1000, 8, 0));
+        note_waited_from(&mut words, 0x1000, 8, 0);
+        assert!(!waited_by_another(&words, 0x1000, 8, 0));
+        assert!(waited_by_another(&words, 0x1000, 8, 1));
+        note_waited_from(&mut words, 0x3004, 4, 1);
+        assert!(waited_by_another(&words, 0x3000, 4, 0));
+        assert!(!waited_by_another(&words, 0x3008, 8, 0));
+    }
+}
+
 /// Whether a value wait has named any of the `bytes` at `address`
 /// ([`WAITED`]).
 fn waited(address: u64, bytes: usize) -> bool {

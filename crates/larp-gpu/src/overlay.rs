@@ -14,12 +14,26 @@
 //! shown, the present reads one flag and nothing else is done; nothing runs
 //! on the recording threads.
 
+mod drives;
+pub use drives::probe_drives;
 mod font;
 pub mod perf;
 mod sensors;
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+
+/// LARP_HARDWARE_LOG = 1/on/true/yes to opt into run-log hardware diagnostics.
+/// The extra diagnostics leave F9 and the benchmark counters unchanged.
+pub fn hardware_log() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| {
+        matches!(
+            std::env::var("LARP_HARDWARE_LOG").as_deref(),
+            Ok("1" | "on" | "true" | "yes")
+        ) && tracing::enabled!(tracing::Level::INFO)
+    })
+}
 
 /// The colour of a span of text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

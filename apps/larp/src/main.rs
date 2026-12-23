@@ -59,6 +59,8 @@ mod water_order;
 mod weather_fix;
 mod weather_chapters;
 mod ziplogs;
+mod title_priority_cap;
+mod low_end_knobs;
 
 use std::path::{Path, PathBuf};
 

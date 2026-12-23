@@ -418,6 +418,53 @@ unsafe fn skip_frame_stall_break(info: *mut EXCEPTION_POINTERS) -> bool {
     true
 }
 
+/// `LARP_SKIP_TITLE_ASSERTS=1` (off, under test): a breakpoint at an `int3`
+/// inside the title image whose next byte is code the title goes on with
+/// (not another `int3` padding between functions) is stepped over instead of
+/// ending the process. Titles assert with `int3` and carry on when a debugger
+/// continues them: a failed check, then a jump back, a retry or a return. Each
+/// site is logged once. A check that failed may still end the run later.
+fn skip_title_asserts_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("LARP_SKIP_TITLE_ASSERTS").is_some_and(|v| v == "1"))
+}
+
+/// Whether the byte after a title `int3` is code it goes on with (see
+/// [`skip_title_assert`]): not another `int3` (padding between functions).
+fn title_assert_goes_on(next: u8) -> bool {
+    next != 0xcc
+}
+
+/// Steps over a title's assert `int3` with [`skip_title_asserts_on`] on.
+unsafe fn skip_title_assert(info: *mut EXCEPTION_POINTERS) -> bool {
+    if !skip_title_asserts_on() {
+        return false;
+    }
+    // SAFETY: the system passes valid exception pointers.
+    let (record, context) = unsafe { (&*(*info).ExceptionRecord, &mut *(*info).ContextRecord) };
+    if record.ExceptionCode != EXCEPTION_BREAKPOINT {
+        return false;
+    }
+    let at = record.ExceptionAddress as usize;
+    let Some(site) = module_of(at) else {
+        return false;
+    };
+    if !site.starts_with("larp-image-") {
+        return false;
+    }
+    // SAFETY: the byte after an instruction just executed, in the title's code.
+    let next = unsafe { *((at + 1) as *const u8) };
+    if !title_assert_goes_on(next) {
+        return false;
+    }
+    static SEEN: AtomicUsize = AtomicUsize::new(0);
+    if SEEN.fetch_add(1, Ordering::Relaxed) == 0 {
+        append_to_log("larp: stepped over a title assert (int3) with LARP_SKIP_TITLE_ASSERTS=1");
+    }
+    context.Rip = at as u64 + 1;
+    true
+}
+
 /// What the vectored handler reports as it happens.
 const FATAL: [i32; 6] = [
     EXCEPTION_ACCESS_VIOLATION,
@@ -707,6 +754,10 @@ unsafe extern "system" fn handler(info: *mut EXCEPTION_POINTERS) -> i32 {
     }
     // SAFETY: as above.
     if unsafe { skip_frame_stall_break(info) } {
+        return -1; // EXCEPTION_CONTINUE_EXECUTION
+    }
+    // SAFETY: as above.
+    if unsafe { skip_title_assert(info) } {
         return -1; // EXCEPTION_CONTINUE_EXECUTION
     }
     // SAFETY: as above.

@@ -1957,9 +1957,15 @@ fn words<const N: usize>(desc: *const [u32; N]) -> Option<[u32; N]> {
 /// Device method.
 pub(crate) extern "system" fn create_cbv(_: This, desc: *const [u32; 4], handle: u64) {
     let _zone = larp_tracy::zone_fine!("views: the title creates a view");
-    if let Some([lo, hi, size, _]) = words(desc) {
-        let address = u64::from(lo) | u64::from(hi) << 32;
-        record(handle, View::Constant(address, size));
+    // Null/unreadable desc must clear the slot or a stale view lingers (victory-rdna4-0326 20bc0f19).
+    match words(desc) {
+        Some([lo, hi, size, _]) => {
+            let address = u64::from(lo) | u64::from(hi) << 32;
+            record(handle, View::Constant(address, size));
+        }
+        None => {
+            record(handle, View::Constant(0, 0));
+        }
     }
 }
 

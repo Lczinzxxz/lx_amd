@@ -37,6 +37,246 @@ const RES_MOTION_VECTOR: u32 = 2;
 const RV_ONLY_NOW: u32 = 1;
 const UI_MODE_BACKBUFFER_HUDLESS: u32 = 4;
 const LOG_WARNING: u32 = 2;
+
+/// LARP_XESS_FG_UNLOCK gate: when on AND OptiScaler is beside larp.exe with a
+/// known PE export, let XeFG's [`live`] pick a 2x multiplier without
+/// LARP_XESS_FG and without DLSS-FG's own count. Default off. Bytes only:
+/// reads at most 1 MiB of the candidate file, loads nothing, hooks nothing,
+/// never touches libxess_fg.dll, libxell.dll, or OptiScaler.dll itself.
+mod unlock {
+    use std::path::{Path, PathBuf};
+    use std::sync::OnceLock;
+
+    const ENV: &str = "LARP_XESS_FG_UNLOCK";
+
+    /// Names OptiScaler ships under beside larp.exe (proxy + ASI + plugin).
+    const NAMES: &[&str] = &[
+        "OptiScaler.dll", "dxgi.dll", "d3d12.dll", "winmm.dll",
+        "version.dll", "dbghelp.dll", "wininet.dll", "winhttp.dll",
+    ];
+
+    /// Any one of these PE exports is enough to call the proxy wired.
+    const WANTED: &[&[u8]] = &[
+        b"D3D12CreateDevice",
+        b"CreateDXGIFactory1",
+        b"CreateDXGIFactory",
+    ];
+
+    fn env_on(get: &dyn Fn(&str) -> Option<String>) -> bool {
+        matches!(
+            get(ENV).as_deref().map(str::trim),
+            Some("1" | "true" | "TRUE" | "on" | "ON" | "yes" | "YES"),
+        )
+    }
+
+    fn u16_at(bytes: &[u8], at: usize) -> Option<u16> {
+        let b = bytes.get(at..at.checked_add(2)?)?;
+        Some(u16::from_le_bytes([b[0], b[1]]))
+    }
+
+    fn u32_at(bytes: &[u8], at: usize) -> Option<u32> {
+        let b = bytes.get(at..at.checked_add(4)?)?;
+        Some(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+    }
+
+    /// RVA-to-file-offset mapper backed by the section table.
+    fn rva_to_file(bytes: &[u8], nt: usize, sections: usize, optional: usize, rva: u32) -> Option<usize> {
+        let table = nt.checked_add(24)?.checked_add(optional)?;
+        (0..sections).find_map(|n| {
+            let at = table.checked_add(n.checked_mul(40)?)?;
+            let vsize = u32_at(bytes, at.checked_add(8)?)?;
+            let va = u32_at(bytes, at.checked_add(12)?)?;
+            let raw = u32_at(bytes, at.checked_add(20)?)?;
+            if rva >= va && rva < va.saturating_add(vsize.max(1)) {
+                Some((raw as usize).saturating_add((rva - va) as usize))
+            } else {
+                None
+            }
+        })
+    }
+
+    /// Returns true when the PE export table of `bytes` carries any name in
+    /// `wanted`. Bounded: scans at most 4096 names.
+    fn exports_any(bytes: &[u8], wanted: &[&[u8]]) -> bool {
+        if u16_at(bytes, 0) != Some(0x5A4D) { return false; }
+        let Some(nt) = u32_at(bytes, 0x3C).map(|v| v as usize) else { return false; };
+        if u32_at(bytes, nt) != Some(0x0000_4550) { return false; }
+        let sections = u16_at(bytes, nt.wrapping_add(6)).unwrap_or(0) as usize;
+        let optional = u16_at(bytes, nt.wrapping_add(20)).unwrap_or(0) as usize;
+        if optional < 96 { return false; }
+        let Some(magic) = u16_at(bytes, nt.wrapping_add(24)) else { return false; };
+        let export_dir_at = match magic {
+            0x10B => nt.wrapping_add(24).wrapping_add(96),
+            0x20B => nt.wrapping_add(24).wrapping_add(112),
+            _ => return false,
+        };
+        let Some(rva) = u32_at(bytes, export_dir_at) else { return false; };
+        let Some(size) = u32_at(bytes, export_dir_at.wrapping_add(4)) else { return false; };
+        if rva == 0 || size == 0 { return false; }
+        let Some(dir) = rva_to_file(bytes, nt, sections, optional, rva) else { return false; };
+        let count = u32_at(bytes, dir.wrapping_add(24)).unwrap_or(0) as usize;
+        let Some(names_rva) = u32_at(bytes, dir.wrapping_add(32)) else { return false; };
+        let Some(names) = rva_to_file(bytes, nt, sections, optional, names_rva) else { return false; };
+        for i in 0..count.min(4096) {
+            let Some(name_rva) = u32_at(bytes, names.wrapping_add(i.wrapping_mul(4))) else { break; };
+            let Some(name_off) = rva_to_file(bytes, nt, sections, optional, name_rva) else { continue; };
+            let slice = bytes.get(name_off..bytes.len().min(name_off.saturating_add(128))).unwrap_or(&[]);
+            let end = slice.iter().position(|&b| b == 0).unwrap_or(slice.len());
+            let name = &slice[..end];
+            if wanted.iter().any(|w| *w == name) {
+                return true;
+            }
+        }
+        false
+    }
+
+    fn product_name_optiscaler(bytes: &[u8]) -> bool {
+        let needle: Vec<u8> = "OptiScaler".encode_utf16().chain([0])
+            .flat_map(u16::to_le_bytes).collect();
+        bytes.windows(needle.len()).any(|w| w == needle)
+    }
+
+    fn optiscaler_with_export(bytes: &[u8]) -> bool {
+        product_name_optiscaler(bytes) && exports_any(bytes, WANTED)
+    }
+
+    pub(crate) fn decide(
+        env_get: &dyn Fn(&str) -> Option<String>,
+        bin: Option<&Path>,
+        read: &dyn Fn(&Path) -> Option<Vec<u8>>,
+    ) -> bool {
+        if !env_on(env_get) {
+            return false;
+        }
+        let Some(bin) = bin else {
+            tracing::warn!("LARP_XESS_FG_UNLOCK on; exe folder unknown; off");
+            return false;
+        };
+        for name in NAMES {
+            let path: PathBuf = bin.join(name);
+            let Some(raw) = read(&path) else { continue; };
+            let slice: &[u8] = &raw[..raw.len().min(1 << 20)];
+            if optiscaler_with_export(slice) {
+                tracing::info!(path = %path.display(),
+                    "LARP_XESS_FG_UNLOCK on, OptiScaler export present; XeFG unlocked");
+                return true;
+            }
+        }
+        tracing::warn!(
+            "LARP_XESS_FG_UNLOCK on, no OptiScaler with a known export beside larp.exe; off",
+        );
+        false
+    }
+
+    pub(crate) fn unlocked() -> bool {
+        static CELL: OnceLock<bool> = OnceLock::new();
+        *CELL.get_or_init(|| {
+            let bin = std::env::current_exe().ok()
+                .and_then(|exe| exe.parent().map(Path::to_path_buf));
+            decide(
+                &|k| std::env::var(k).ok(),
+                bin.as_deref(),
+                &|p| std::fs::read(p).ok(),
+            )
+        })
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        fn pe_with_export(name: &str) -> Vec<u8> {
+            let mut pe = vec![0u8; 0x600];
+            pe[..2].copy_from_slice(b"MZ");
+            pe[0x3C..0x40].copy_from_slice(&0x80u32.to_le_bytes());
+            pe[0x80..0x84].copy_from_slice(b"PE\0\0");
+            pe[0x86..0x88].copy_from_slice(&1u16.to_le_bytes());
+            pe[0x94..0x96].copy_from_slice(&0xF0u16.to_le_bytes());
+            pe[0x98..0x9A].copy_from_slice(&0x10Bu16.to_le_bytes());
+            pe[0xF8..0xFC].copy_from_slice(&0x1000u32.to_le_bytes());
+            pe[0xFC..0x100].copy_from_slice(&128u32.to_le_bytes());
+            let st = 0x188;
+            pe[st..st + 8].copy_from_slice(b".edata\0\0");
+            pe[st + 8..st + 12].copy_from_slice(&512u32.to_le_bytes());
+            pe[st + 12..st + 16].copy_from_slice(&0x1000u32.to_le_bytes());
+            pe[st + 16..st + 20].copy_from_slice(&512u32.to_le_bytes());
+            pe[st + 20..st + 24].copy_from_slice(&0x400u32.to_le_bytes());
+            pe[0x400 + 24..0x400 + 28].copy_from_slice(&1u32.to_le_bytes());
+            pe[0x400 + 32..0x400 + 36].copy_from_slice(&0x1028u32.to_le_bytes());
+            pe[0x428..0x42C].copy_from_slice(&0x1040u32.to_le_bytes());
+            let bytes = name.as_bytes();
+            pe[0x440..0x440 + bytes.len()].copy_from_slice(bytes);
+            pe[0x440 + bytes.len()] = 0;
+            for u in "OptiScaler".encode_utf16().chain([0]) {
+                pe.extend_from_slice(&u.to_le_bytes());
+            }
+            pe
+        }
+
+        #[test]
+        fn default_is_off() {
+            let env = |_: &str| None;
+            assert!(!decide(&env, None, &|_| None));
+            let bin = PathBuf::from("Larp");
+            assert!(!decide(&env, Some(&bin), &|_| Some(pe_with_export("D3D12CreateDevice"))));
+        }
+
+        #[test]
+        fn env_on_without_optiscaler_is_off() {
+            let env = |k: &str| (k == ENV).then(|| "1".to_owned());
+            let bin = PathBuf::from("Larp");
+            assert!(!decide(&env, Some(&bin), &|_| None));
+        }
+
+        #[test]
+        fn env_on_with_optiscaler_and_wanted_export_unlocks() {
+            let bytes = pe_with_export("D3D12CreateDevice");
+            assert!(exports_any(&bytes, WANTED));
+            assert!(product_name_optiscaler(&bytes));
+            assert!(optiscaler_with_export(&bytes));
+            let env = |k: &str| (k == ENV).then(|| "1".to_owned());
+            let bin = PathBuf::from("Larp");
+            assert!(decide(&env, Some(&bin),
+                &|p| p.ends_with("OptiScaler.dll").then(|| bytes.clone())));
+            let alt = pe_with_export("CreateDXGIFactory1");
+            assert!(decide(&env, Some(&bin),
+                &|p| p.ends_with("dxgi.dll").then(|| alt.clone())));
+        }
+
+        #[test]
+        fn env_on_with_unknown_export_is_off() {
+            let bytes = pe_with_export("SomeStrangerExport");
+            assert!(!exports_any(&bytes, WANTED));
+            assert!(!optiscaler_with_export(&bytes));
+            let env = |k: &str| (k == ENV).then(|| "1".to_owned());
+            let bin = PathBuf::from("Larp");
+            assert!(!decide(&env, Some(&bin),
+                &|p| p.ends_with("OptiScaler.dll").then(|| bytes.clone())));
+        }
+
+        #[test]
+        fn env_on_with_wanted_export_but_no_optiscaler_product_name_is_off() {
+            let full = pe_with_export("D3D12CreateDevice");
+            let head = full[..0x600].to_vec();
+            assert!(exports_any(&head, WANTED));
+            assert!(!product_name_optiscaler(&head));
+            assert!(!optiscaler_with_export(&head));
+        }
+
+        #[test]
+        fn env_trim_and_true_values() {
+            for v in ["1", "true", "on", "yes", " 1 ", "TRUE"] {
+                let env = move |k: &str| (k == ENV).then(|| v.to_owned());
+                assert!(env_on(&env), "{v:?}");
+            }
+            for v in ["", "0", "false", "off", "no", "maybe"] {
+                let env = move |k: &str| (k == ENV).then(|| v.to_owned());
+                assert!(!env_on(&env), "{v:?}");
+            }
+        }
+    }
+}
+
 const XELL_SIMULATION_START: u32 = 0;
 const XELL_SIMULATION_END: u32 = 1;
 const XELL_RENDERSUBMIT_START: u32 = 2;
@@ -167,6 +407,7 @@ fn live() -> u32 {
     }
     match crate::dlssfg::asked_count() {
         n if n > 0 && picked() => (n + 1).clamp(2, 4),
+        _ if picked() && unlock::unlocked() => 2,
         _ => 0,
     }
 }

@@ -1948,6 +1948,7 @@ fn retrying<T>(request: &Request, mut read: impl FnMut() -> Result<T, HRESULT>) 
 }
 
 fn read_from(request: &Request, out: &mut [u8]) -> Result<(), HRESULT> {
+    let start = std::time::Instant::now();
     if request.options & MEMORY_SOURCE != 0 {
         // SAFETY: the title's source holds `out.len()` bytes until completion.
         out.copy_from_slice(unsafe { std::slice::from_raw_parts(request.source.cast(), out.len()) });
@@ -1973,7 +1974,67 @@ fn read_from(request: &Request, out: &mut [u8]) -> Result<(), HRESULT> {
     if let Some(reader) = reader {
         state.readers.lock().unwrap_or_else(|e| e.into_inner()).push(reader);
     }
+    io_stats::note(start, done);
     read
+}
+
+/// Disk read counters: when `LARP_DSTORAGE_IO_STATS=1`, one log line every
+/// 5 s while the title is reading. Default OFF; when disabled, `note()`
+/// returns before any atomic and never touches the hot path. Ported from
+/// bymsec/victory-rx580 c6c183a (players with the title on a hard disk saw
+/// 10+ min loads and no log said how fast the disk was).
+mod io_stats {
+    use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+    use std::sync::{LazyLock, Mutex, OnceLock};
+    use std::time::{Duration, Instant};
+
+    static ON: OnceLock<bool> = OnceLock::new();
+    static READS: AtomicU64 = AtomicU64::new(0);
+    static BYTES: AtomicU64 = AtomicU64::new(0);
+    static NANOS: AtomicU64 = AtomicU64::new(0);
+    static LONGEST: AtomicU64 = AtomicU64::new(0);
+    static SINCE: LazyLock<Mutex<Instant>> = LazyLock::new(|| Mutex::new(Instant::now()));
+    const EVERY: Duration = Duration::from_secs(5);
+
+    fn on() -> bool {
+        *ON.get_or_init(|| larp_core::switch::on("LARP_DSTORAGE_IO_STATS"))
+    }
+
+    pub(super) fn note(start: Instant, bytes: usize) {
+        if !on() {
+            return;
+        }
+        let nanos = u64::try_from(start.elapsed().as_nanos()).unwrap_or(u64::MAX);
+        READS.fetch_add(1, Relaxed);
+        BYTES.fetch_add(bytes as u64, Relaxed);
+        NANOS.fetch_add(nanos, Relaxed);
+        LONGEST.fetch_max(nanos, Relaxed);
+        let Ok(mut since) = SINCE.try_lock() else { return };
+        let span = since.elapsed();
+        if span < EVERY {
+            return;
+        }
+        *since = Instant::now();
+        drop(since);
+        let reads = READS.swap(0, Relaxed);
+        let bytes = BYTES.swap(0, Relaxed) as f64;
+        let busy = NANOS.swap(0, Relaxed) as f64;
+        let longest = LONGEST.swap(0, Relaxed) as f64;
+        if reads == 0 {
+            return;
+        }
+        let secs = span.as_secs_f64();
+        tracing::info!(
+            "disk reads: {:.1} MB/s, {:.0} reads/s of {:.0} KB avg, {:.2} ms/read avg (longest {:.1} ms); \
+             readers busy {:.0}% (summed; > 100% = parallel)",
+            bytes / secs / 1e6,
+            reads as f64 / secs,
+            bytes / reads as f64 / 1024.0,
+            busy / reads as f64 / 1e6,
+            longest / 1e6,
+            busy / 1e9 / secs * 100.0,
+        );
+    }
 }
 
 /// Runs `fill` on the destination's first `len` bytes; `fill` returns how

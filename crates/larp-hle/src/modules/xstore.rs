@@ -123,6 +123,25 @@ extern "system" fn next_page_async(_: This, _: Handle, block: *mut AsyncBlock) -
     xasync::finished(block, (&raw const QUERY_CALL).cast(), E_ILLEGAL_METHOD_CALL)
 }
 
+/// Parses the raw value of `LARP_ULTIMATE`. Off by default; on when the
+/// value (trimmed) is one of the usual truthy spellings. Pure so the tests
+/// can exercise every branch without touching the process environment.
+fn parse_ultimate(raw: Option<&str>) -> bool {
+    raw.map(|v| matches!(v.trim(), "1" | "true" | "TRUE" | "on" | "ON" | "yes" | "YES"))
+        .unwrap_or(false)
+}
+
+/// `LARP_ULTIMATE`, read once at the first call and cached. When on, every
+/// durable licence is reported as owned, so a title that enumerates add-ons
+/// through `license_for_durables_async` sees an Ultimate-edition catalog
+/// without a single network call. Off by default: `license_for(false, _)`
+/// still fires and the old behaviour is preserved byte-for-byte.
+fn ultimate() -> bool {
+    use std::sync::OnceLock;
+    static ULT: OnceLock<bool> = OnceLock::new();
+    *ULT.get_or_init(|| parse_ultimate(std::env::var("LARP_ULTIMATE").ok().as_deref()))
+}
+
 fn license_for(owned: bool, block: *mut AsyncBlock) -> HRESULT {
     let license = handle(if owned { &VALID } else { &INVALID });
     xasync::finished_with(
@@ -148,11 +167,13 @@ extern "system" fn license_for_durables_async(
     store_id: *const c_char,
     block: *mut AsyncBlock,
 ) -> HRESULT {
+    let owned = ultimate();
     tracing::debug!(
         store_id = text(store_id).unwrap_or_default(),
-        "store: durable not owned"
+        owned,
+        "store: durable licence"
     );
-    license_for(false, block)
+    license_for(owned, block)
 }
 extern "system" fn license_result(_: This, block: *mut AsyncBlock, out: *mut Handle) -> HRESULT {
     xasync::result(block, (&raw const LICENSE_CALL).cast(), out)
@@ -495,5 +516,34 @@ mod tests {
         assert!(!out.is_trial);
         assert_eq!(out._pad0, [0; 2]);
         assert_eq!(out._pad1, [0; 4]);
+    }
+
+    /// Default off: no env, empty, zero, false, bogus string all map to
+    /// false, so `license_for_durables_async` keeps calling
+    /// `license_for(false, _)` and durables stay denied byte-for-byte.
+    #[test]
+    fn ultimate_default_off_preserves_durables_denied() {
+        assert!(!parse_ultimate(None));
+        assert!(!parse_ultimate(Some("")));
+        assert!(!parse_ultimate(Some("0")));
+        assert!(!parse_ultimate(Some("false")));
+        assert!(!parse_ultimate(Some("off")));
+        assert!(!parse_ultimate(Some("no")));
+        assert!(!parse_ultimate(Some("bogus")));
+    }
+
+    /// On: every truthy spelling (with or without surrounding whitespace,
+    /// upper or lower case) unlocks durables.
+    #[test]
+    fn ultimate_on_unlocks_durables() {
+        assert!(parse_ultimate(Some("1")));
+        assert!(parse_ultimate(Some("true")));
+        assert!(parse_ultimate(Some("TRUE")));
+        assert!(parse_ultimate(Some("on")));
+        assert!(parse_ultimate(Some("ON")));
+        assert!(parse_ultimate(Some("yes")));
+        assert!(parse_ultimate(Some("YES")));
+        assert!(parse_ultimate(Some("  1  ")));
+        assert!(parse_ultimate(Some("\ttrue\n")));
     }
 }

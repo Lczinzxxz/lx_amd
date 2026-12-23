@@ -181,6 +181,53 @@ fn record_priority_mode(value: Option<&std::ffi::OsStr>) -> u8 {
     }
 }
 
+/// Keep descriptor tables alive across resets so their pages do not churn
+/// (`LARP_PERSISTENT_TABLES=1`/`on`). Off by default: used by patches that
+/// wire table slot reuse.
+#[allow(dead_code)]
+#[inline]
+pub(crate) fn persistent_tables() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    env_bool_opt_in(&ON, "LARP_PERSISTENT_TABLES", "persistent descriptor tables")
+}
+
+/// Coalesce barrier flushes at stage boundaries instead of per-draw
+/// (`LARP_STAGE_BARRIERS=1`/`on`). Off by default.
+#[allow(dead_code)]
+#[inline]
+pub(crate) fn stage_barriers() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    env_bool_opt_in(&ON, "LARP_STAGE_BARRIERS", "coalesced barriers at stage boundaries")
+}
+
+/// Refresh write-watch pages lazily rather than at every list reset
+/// (`LARP_REFRESH_PAGES=1`/`on`). Off by default.
+#[allow(dead_code)]
+#[inline]
+pub(crate) fn refresh_pages() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    env_bool_opt_in(&ON, "LARP_REFRESH_PAGES", "lazy write-watch page refresh")
+}
+
+/// Issue upload copies ahead of their consumers
+/// (`LARP_UPLOAD_AHEAD=1`/`on`). Off by default.
+#[allow(dead_code)]
+#[inline]
+pub(crate) fn upload_ahead() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    env_bool_opt_in(&ON, "LARP_UPLOAD_AHEAD", "upload copies ahead of consumers")
+}
+
+/// Pack shader cache entries into shared blobs on load
+/// (`LARP_PACKED_SHADERS=1`/`on`). Off by default. Read-only at load time;
+/// does not change the shader cache key.
+#[allow(dead_code)]
+#[inline]
+pub(crate) fn packed_shaders() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    env_bool_opt_in(&ON, "LARP_PACKED_SHADERS", "packed shader cache entries on load")
+}
+
 #[cfg(test)]
 mod tests {
     use super::{flag_on, flag_opted_in};

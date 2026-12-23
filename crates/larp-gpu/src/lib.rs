@@ -56,6 +56,7 @@ mod cardheld;
 mod hostmem;
 mod lowram;
 mod memrecover;
+mod oomretry;
 mod ahead;
 mod drivercache;
 mod poolheap;

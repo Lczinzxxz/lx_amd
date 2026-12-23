@@ -2715,7 +2715,8 @@ fn host_texture(
         };
         made.map(|()| texture)
     };
-    let mut made = make(&casts);
+    // Refused for want of memory: once more after letting go of what is kept (`LARP_OOM_RETRY`).
+    let mut made = crate::oomretry::once_more("a host texture", 0, || make(&casts));
     if !casts.is_empty() && !matches!(made, Ok(Some(_))) {
         crate::formatviews::add(crate::formatviews::N::Failed, 1);
         static SAID: std::sync::Once = std::sync::Once::new();

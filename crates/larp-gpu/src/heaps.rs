@@ -672,7 +672,7 @@ fn make_heap(device: &ID3D12Device, kind: Kind) -> Option<ID3D12Heap> {
     };
     let mut heap: Option<ID3D12Heap> = None;
     // SAFETY: plain creation.
-    let made = unsafe { device.CreateHeap(&desc, &mut heap) };
+    let made = crate::oomretry::once_more("a heap of placed buffers", heap_size(), || unsafe { device.CreateHeap(&desc, &mut heap) });
     let failure = made.as_ref().err().map(|e| e.code());
     let Some(heap) = made.ok().and(heap) else {
         let mut pools = pools();
@@ -837,6 +837,34 @@ fn queue_heap_release(kind: usize, heap: Heap) {
     if let Some(ReleaseWork::Heap(Retired(kind, heap))) = refused {
         release(kind, Some(heap));
     }
+}
+
+/// Lets go at once of every heap with nothing placed in it (`crate::oomretry`), if the pools'
+/// lock is free: none otherwise, so a creation made under the lock does not wait on itself.
+pub(crate) fn let_go_empty_now() -> usize {
+    let taken: Vec<(usize, Heap)> = {
+        let mut pools = match POOLS.try_lock() {
+            Ok(pools) => pools,
+            Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner(),
+            Err(std::sync::TryLockError::WouldBlock) => return 0,
+        };
+        pools
+            .iter_mut()
+            .enumerate()
+            .flat_map(|(kind, pool)| {
+                pool.heaps
+                    .iter_mut()
+                    .filter(|h| h.as_ref().is_some_and(Heap::empty))
+                    .filter_map(Option::take)
+                    .map(move |h| (kind, h))
+            })
+            .collect()
+    };
+    let gone = taken.len();
+    for (kind, h) in taken {
+        release(kind, Some(h));
+    }
+    gone
 }
 
 /// A heap taken off its pool, released (outside the pools' lock): counted,

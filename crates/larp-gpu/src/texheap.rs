@@ -341,6 +341,15 @@ pub(crate) fn reclaim_on() -> bool {
     crate::perf_flags::env_bool_opt_in(&ON, "LX_DXR_TEXHEAP_RECLAIM", "reclaim empty streamed-texture heaps and pack into denser ones")
 }
 
+/// Every empty block of the placed textures' allocator goes now (`crate::oomretry`).
+pub(crate) fn release_empty_now() {
+    if let Some(allocator) = ALLOCATOR.get() {
+        // SAFETY: the pools live for the run. The allocator detaches empty blocks under its
+        // lock and releases them afterwards.
+        unsafe { larp_d3d12ma_release_empty(allocator.0) };
+    }
+}
+
 /// Free only blocks whose textures and their GPU users have already been retired.
 /// The regular host sweep limits the number of releases to one per streaming pool.
 pub(crate) fn release_empty_under_pressure(figures: Option<crate::cardmem::Figures>) {

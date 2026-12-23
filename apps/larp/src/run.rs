@@ -415,6 +415,7 @@ pub fn run(
     crate::copyback::install(&hash, image.base()).map_err(anyhow::Error::msg)?;
     // After the other hooks, so that none of these takes a place one of those wants.
     crate::title_cpu::install(&hash, image.base());
+    crate::rain_fix::install(&hash, image.base(), image.info().size_of_image as usize);
     crate::hooks::mip_counts(&hash, image.base());
     #[cfg(feature = "diagnostics")]
     crate::hooks::speech(&hash, image.base());

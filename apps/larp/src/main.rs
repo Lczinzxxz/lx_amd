@@ -52,6 +52,7 @@ mod vehicle_input;
 mod shader;
 mod startup_timings;
 mod title_cpu;
+mod rain_fix;
 mod subrender;
 mod translate;
 mod water_order;

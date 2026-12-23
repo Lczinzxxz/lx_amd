@@ -2551,6 +2551,44 @@ fn compact_on() -> bool {
     crate::cardmem::small_card_switch("LARP_TEXHEAP_COMPACT", &ON)
 }
 
+/// `LARP_TEXHEAP_COMPACT_MS`, read once: the most time a look of the compaction moves textures
+/// for, on the submitting thread with the handles locked; `None` (unset, `0` or unreadable): the
+/// counts alone bound it (Clancy 2.0, `194d4397` and `43b9be3c`).
+fn compact_most_time() -> Option<std::time::Duration> {
+    static MOST: std::sync::OnceLock<Option<std::time::Duration>> = std::sync::OnceLock::new();
+    *MOST.get_or_init(|| compact_most_ms(std::env::var("LARP_TEXHEAP_COMPACT_MS").ok().as_deref()))
+}
+
+fn compact_most_ms(value: Option<&str>) -> Option<std::time::Duration> {
+    let ms = value?.trim().parse::<u64>().ok()?.min(100);
+    (ms != 0).then(|| std::time::Duration::from_millis(ms))
+}
+
+/// Whether the time stops a look before its next move: never before its first.
+fn compact_late(moved: usize, spent: std::time::Duration, most: Option<std::time::Duration>) -> bool {
+    moved > 0 && most.is_some_and(|most| spent >= most)
+}
+
+#[cfg(test)]
+mod compact_limit_tests {
+    use std::time::Duration;
+
+    use super::{compact_late, compact_most_ms};
+
+    #[test]
+    fn a_look_stops_at_its_time_only_after_a_move() {
+        let most = compact_most_ms(Some(" 1 "));
+        assert_eq!(most, Some(Duration::from_millis(1)));
+        assert!(!compact_late(0, Duration::from_millis(5), most));
+        assert!(!compact_late(3, Duration::from_micros(999), most));
+        assert!(compact_late(3, Duration::from_millis(1), most));
+        assert!(!compact_late(3, Duration::from_millis(50), None));
+        for off in [None, Some("0"), Some("x"), Some("-1")] {
+            assert_eq!(compact_most_ms(off), None, "{off:?}");
+        }
+    }
+}
+
 /// Check the allocator before taking the handles' lock for optional upkeep.
 fn check_compaction(frame: u64) {
     if frame < COMPACT_RETRY_AFTER.load(Relaxed)
@@ -2639,12 +2677,18 @@ fn compact(m: &mut Mips, sparse: &[u64], frame: u64) -> bool {
         .map(|(_, g)| g)
         .collect();
     order.sort_by_key(|g| g.rank);
+    // The time limit counts the moves alone, not the look at the handles before them.
+    let (start, most_time) = (std::time::Instant::now(), compact_most_time());
     let (mut moved, mut bytes, mut refused) = (0usize, 0u64, 0u32);
     let packed = crate::texheap::reclaim_on();
     let refusal_limit = if packed { COMPACT_PACKED_REFUSED } else { COMPACT_MOST_REFUSED };
     let (mut source_rank, mut source_refusals) = (None, 0u32);
     for g in order {
-        if moved >= COMPACT_MOST_TEXTURES || bytes >= COMPACT_MOST_BYTES || refused >= refusal_limit {
+        if moved >= COMPACT_MOST_TEXTURES
+            || bytes >= COMPACT_MOST_BYTES
+            || refused >= refusal_limit
+            || compact_late(moved, start.elapsed(), most_time)
+        {
             break;
         }
         if source_rank != Some(g.rank) {

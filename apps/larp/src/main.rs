@@ -51,6 +51,7 @@ mod recommend;
 mod vehicle_input;
 mod shader;
 mod startup_timings;
+mod title_cpu;
 mod subrender;
 mod translate;
 mod water_order;

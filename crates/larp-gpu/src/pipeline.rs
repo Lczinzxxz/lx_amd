@@ -759,6 +759,9 @@ pub(crate) fn bound(this: This) {
         return;
     }
     let p = pipeline(this);
+    if !p.builder {
+        make::ask_ahead(&p.host);
+    }
     if p.bound.swap(true, std::sync::atomic::Ordering::Relaxed) {
         return;
     }

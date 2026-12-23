@@ -61,6 +61,9 @@ pub(crate) struct Pending {
     /// ([`Pending::make`]): the title's creation of it queues it no more
     /// ([`queue`]), the first draw or dispatch with it does.
     warmed: AtomicBool,
+    /// A list bound it before any draw or dispatch with it asked ([`ask_ahead`]): kept once
+    /// made, as an asked one is.
+    ahead: AtomicBool,
     /// This compute pipeline occupies an unused lookahead slot.
     compute_lookahead: AtomicBool,
     /// A bounded gameplay preparation ticket, released by the thread that makes it.
@@ -107,6 +110,7 @@ impl Pending {
             budget_dropped_through: AtomicU64::new(0),
             created_ms: AtomicU64::new(0),
             warmed: AtomicBool::new(false),
+            ahead: AtomicBool::new(false),
             compute_lookahead: AtomicBool::new(false),
             measured_play_disk: AtomicBool::new(false),
             entry_compute: AtomicU16::new(0),
@@ -134,6 +138,7 @@ impl Pending {
             budget_dropped_through: AtomicU64::new(0),
             created_ms: AtomicU64::new(0),
             warmed: AtomicBool::new(false),
+            ahead: AtomicBool::new(false),
             compute_lookahead: AtomicBool::new(false),
             measured_play_disk: AtomicBool::new(false),
             entry_compute: AtomicU16::new(0),
@@ -253,11 +258,11 @@ impl Pending {
             && *DEFER_COMPUTE
             && HEARTBEAT.load(Ordering::Relaxed) != 0
             && waits_for_all();
-        let disk_only = disk_ticket && self.asked.load(Ordering::Relaxed) == u64::MAX;
+        let disk_only = disk_ticket && self.unasked();
         let keep_when_cached = keep_resident && !defer_cached_compute && !disk_only;
         let warming = self.needs_blob_only(keep_when_cached);
         let speculative = may_defer
-            && self.asked.load(Ordering::Relaxed) == u64::MAX
+            && self.unasked()
             && self.shaders.iter().map(|s| s.container.len()).sum::<usize>() >= HEAVY_CONTAINER_BYTES;
         use super::blobs::{BuildSkip, with_build_options, with_manifest_build};
         use super::blobs::WarmBlob;
@@ -291,7 +296,7 @@ impl Pending {
             probe = Some((expected, status));
         }
         let cached_shadow = self.startup_cached_shadow.load(Ordering::Acquire)
-            && self.asked.load(Ordering::Relaxed) == u64::MAX;
+            && self.unasked();
         let (mut made, skipped) = if cached_shadow {
             let made = if startup_shadow_has_headroom(avail_memory_headroom()) {
                 std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| super::blobs::with_cached_blob(host)))
@@ -305,7 +310,7 @@ impl Pending {
             (made, Some(BuildSkip::CacheOnly))
         } else if let Some(key) = manifest_key {
             // A manifest hit that raced first use goes through the required build policy.
-            let unused = self.asked.load(Ordering::Relaxed) == u64::MAX && !raced_valid_hint;
+            let unused = self.unasked() && !raced_valid_hint;
             let observed = probe.as_ref().map(|(name, status)| (name.as_str(), *status));
             let (made, skipped, described) =
                 with_manifest_build(warming && unused, speculative && unused, key, observed, host);
@@ -407,7 +412,7 @@ impl Pending {
             return false;
         }
         let _queue = QUEUE.lock().unwrap_or_else(|e| e.into_inner());
-        if self.asked.load(Ordering::Relaxed) != u64::MAX {
+        if !self.unasked() {
             return false;
         }
         self.warmed.store(true, Ordering::Relaxed);
@@ -420,7 +425,7 @@ impl Pending {
     /// and a later request can put this pipeline straight into REQUESTED.
     fn defer_compile_if_unasked(&self) -> bool {
         let _queue = QUEUE.lock().unwrap_or_else(|e| e.into_inner());
-        if self.asked.load(Ordering::Relaxed) != u64::MAX {
+        if !self.unasked() {
             return false;
         }
         self.release_compute_lookahead();
@@ -429,8 +434,13 @@ impl Pending {
         true
     }
 
+    /// No draw or dispatch asked for it, and no list bound it ahead of one.
+    fn unasked(&self) -> bool {
+        self.asked.load(Ordering::Relaxed) == u64::MAX && !self.ahead.load(Ordering::Relaxed)
+    }
+
     pub(super) fn needs_blob_only(&self, keep_resident: bool) -> bool {
-        !keep_resident && self.asked.load(Ordering::Relaxed) == u64::MAX
+        !keep_resident && self.unasked()
     }
 
     fn release_compute_lookahead(&self) -> bool {
@@ -3505,6 +3515,65 @@ fn entry_helper_min_cost(worker: usize, requested_only: bool) -> Option<u16> {
 
 /// Queues `p`, or puts it ahead of the queued for a draw that asks. Queue
 /// changes and worker claims happen under the same lock.
+/// A list binds `p`, ahead of its draws or dispatches (`LARP_PIPELINE_ASK_AHEAD=1`, off unless
+/// set; Clancy 2.0, `b21b2c88`): if it is not made, it is asked for now, so the workers make it
+/// while the title records on. Never waits and never makes a pipeline on the calling thread; the
+/// draw still waits for its own. Only where every draw waits for its pipeline however long (the
+/// title's watchdog fed): elsewhere an ask ahead would turn the draw's own making into a dropped
+/// draw.
+pub(crate) fn ask_ahead(p: &Arc<Pending>) {
+    if !ask_ahead_on() || HEARTBEAT.load(Ordering::Relaxed) == 0 || p.made.get().is_some() {
+        return;
+    }
+    ask_ahead_fed(p, workers);
+}
+
+fn ask_ahead_fed(p: &Arc<Pending>, workers: impl FnOnce() -> bool) {
+    if p.base.is_some() || (p.ahead.load(Ordering::Relaxed) && p.queue_state.load(Ordering::Relaxed) >= REQUESTED) {
+        return;
+    }
+    // Marked under the queue's lock, where a worker making it only for its blob decides whether
+    // to let it go ([`Pending::release_if_unasked`]).
+    let state = {
+        let _queue = QUEUE.lock().unwrap_or_else(|e| e.into_inner());
+        p.ahead.store(true, Ordering::Relaxed);
+        p.queue_state.load(Ordering::Relaxed)
+    };
+    // (A deferred compile is past `REQUESTED` in number; the queue takes it again.)
+    if (state < REQUESTED || state == DEFERRED_COMPILE) && workers() {
+        start(p, REQUESTED);
+    }
+}
+
+/// `LARP_PIPELINE_ASK_AHEAD` (read once).
+fn ask_ahead_on() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = std::env::var("LARP_PIPELINE_ASK_AHEAD").is_ok_and(|v| matches!(v.trim(), "1" | "on" | "true"));
+        if on {
+            tracing::info!("pipelines: one not made yet is asked for when a list binds it, ahead of its draw (LARP_PIPELINE_ASK_AHEAD)");
+        }
+        on
+    })
+}
+
+#[cfg(test)]
+mod ask_ahead_tests {
+    use super::*;
+
+    #[test]
+    fn a_pipeline_bound_ahead_is_kept_and_not_asked_again() {
+        let p = Arc::new(Pending::new(Vec::new(), None));
+        assert!(p.needs_blob_only(false));
+        ask_ahead_fed(&p, || false);
+        assert!(!p.needs_blob_only(false));
+        assert!(!p.release_if_unasked(false));
+        assert_eq!(p.asked.load(Ordering::Relaxed), u64::MAX);
+        p.queue_state.store(MAKING, Ordering::Relaxed);
+        ask_ahead_fed(&p, || panic!("asked again"));
+    }
+}
+
 fn start(p: &Arc<Pending>, priority: u8) {
     // An ask looks under the lock ([`Queue::push`]): a worker may be about
     // to release the pipeline it is making ([`Pending::make`]).

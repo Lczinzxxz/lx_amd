@@ -90,6 +90,7 @@ pub mod fsr;
 pub mod xess;
 mod world;
 pub use world::world_since;
+mod fsr4model;
 mod fsrfg;
 mod pace;
 mod xefg;

@@ -172,6 +172,10 @@ pub fn prepare(library: ffx::Library) -> Result<String, String> {
             if ffx::versions(library, ffx::CREATE_UPSCALE).is_empty() {
                 return Err(format!("the FidelityFX runtime offers no upscaler on this device ({line})"));
             }
+            if library == ffx::Library::Amd {
+                // The versions listed, the upscaler library is loaded.
+                crate::fsr4model::install();
+            }
             Ok(line)
         })
         .clone()
@@ -438,7 +442,15 @@ pub(crate) fn create(library: ffx::Library, desc: *const u8) -> (Context, u32) {
     memory("right before the upscaler's FidelityFX context is made");
     // SAFETY: the runtime's call with a chain of our descriptions, alive
     // for the call.
-    let result = unsafe { (api.create)(&mut context, &mut create.header, std::ptr::null()) };
+    let mut result = unsafe { (api.create)(&mut context, &mut create.header, std::ptr::null()) };
+    if (result != ffx::OK || context.is_null()) && crate::fsr4model::armed() {
+        // Lite made no context: the runtime's own pick for the rest of the run.
+        tracing::warn!(result, "FSR 4 Lite: the context was refused, made again with AMD's own model");
+        crate::fsr4model::disarm();
+        context = std::ptr::null_mut();
+        // SAFETY: the same chain, still alive.
+        result = unsafe { (api.create)(&mut context, &mut create.header, std::ptr::null()) };
+    }
     memory("right after the upscaler's FidelityFX context is made");
     if result != ffx::OK || context.is_null() {
         return refused("the runtime refused it", result);

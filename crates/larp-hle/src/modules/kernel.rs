@@ -477,14 +477,30 @@ fn find_module(path: &str, load: bool) -> Option<*mut c_void> {
     Some(std::ptr::null_mut())
 }
 
+const MAX_REFUSED_DLL_PATHS: usize = 64;
+
+/// Remembers a refused guest path without allowing guest-controlled growth.
+fn remember_refused_path(seen: &mut Vec<String>, file: &str) -> bool {
+    if seen.len() >= MAX_REFUSED_DLL_PATHS
+        || seen
+            .iter()
+            .any(|refused| refused.eq_ignore_ascii_case(file))
+    {
+        return false;
+    }
+    seen.push(file.to_ascii_lowercase());
+    true
+}
+
 /// Logs a DLL name the title is refused, once.
 fn refuse(file: &str) {
     static REFUSED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
-    let file = file.to_ascii_lowercase();
-    let mut refused = REFUSED.lock().unwrap_or_else(|e| e.into_inner());
-    if !refused.contains(&file) {
+    let should_warn = {
+        let mut refused = REFUSED.lock().unwrap_or_else(|e| e.into_inner());
+        remember_refused_path(&mut refused, file)
+    };
+    if should_warn {
         tracing::warn!(dll = file, "host DLL: outside the host policy, refused");
-        refused.push(file);
     }
 }
 
@@ -893,5 +909,23 @@ mod tests {
         assert_eq!(*first, 2);
         assert!(std::ptr::eq(first, second));
         assert_eq!(builds.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn refused_path_tracking_is_case_insensitive_and_bounded() {
+        use super::{MAX_REFUSED_DLL_PATHS, remember_refused_path};
+        let mut seen = Vec::new();
+        assert!(remember_refused_path(&mut seen, r"C:\Temp\Foo.dll"));
+        assert!(!remember_refused_path(&mut seen, r"c:\temp\foo.DLL"));
+        assert_eq!(seen.len(), 1);
+        assert_eq!(seen[0], r"c:\temp\foo.dll");
+
+        for index in 0..MAX_REFUSED_DLL_PATHS {
+            let path = format!(r"C:\Temp\refused-{index}.dll");
+            remember_refused_path(&mut seen, &path);
+        }
+        assert_eq!(seen.len(), MAX_REFUSED_DLL_PATHS);
+        assert!(!remember_refused_path(&mut seen, r"C:\Temp\overflow.dll"));
+        assert_eq!(seen.len(), MAX_REFUSED_DLL_PATHS);
     }
 }

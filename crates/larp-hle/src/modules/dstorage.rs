@@ -794,6 +794,18 @@ pub fn use_cache(dir: std::path::PathBuf) {
     store::open(dir);
 }
 
+/// Alias of [`use_cache`] with the CLI's own verb, for `larp bcpack-warm`.
+pub fn open_cache(dir: std::path::PathBuf) {
+    store::open(dir);
+}
+
+/// Read-only snapshot of the decoded-result store, for `larp bcpack-warm`.
+pub fn cache_stats() -> CacheStats {
+    store::stats_now()
+}
+
+pub use store::{Stats as CacheStats, StoreState as CacheState};
+
 /// Requests waiting for a worker and running, over every queue.
 #[cfg(feature = "diagnostics")]
 fn depth_now() -> (usize, usize) {

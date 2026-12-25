@@ -948,6 +948,45 @@ pub(crate) fn report() {
     );
 }
 
+/// Snapshot of the decoded-result store, for `larp bcpack-warm` and other
+/// read-only probes. Never blocks; values come from relaxed atomic loads.
+#[derive(Clone, Copy, Debug)]
+pub struct Stats {
+    pub state: StoreState,
+    pub entries: u64,
+    pub data_bytes: u64,
+    pub cap_bytes: u64,
+    pub pending: u64,
+    pub full: bool,
+    pub writing: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StoreState {
+    Off,
+    Loading,
+    Ready,
+    Failed,
+}
+
+pub fn stats_now() -> Stats {
+    let state = match STATE.load(Acquire) {
+        OFF => StoreState::Off,
+        LOADING => StoreState::Loading,
+        READY => StoreState::Ready,
+        _ => StoreState::Failed,
+    };
+    Stats {
+        state,
+        entries: ENTRIES.load(Relaxed),
+        data_bytes: DATA_END.load(Relaxed),
+        cap_bytes: STORE.get().map(|s| s.cap).unwrap_or(0),
+        pending: PENDING.load(Relaxed),
+        full: FULL.load(Relaxed),
+        writing: WRITING.load(Acquire),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

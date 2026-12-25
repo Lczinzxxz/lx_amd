@@ -25,6 +25,7 @@ macro_rules! eprintln {
 
 mod advisor;
 mod agility;
+mod bcpack_warm;
 mod census;
 mod copyback;
 mod fgtools;
@@ -55,6 +56,7 @@ mod title_cpu;
 mod rain_fix;
 mod subrender;
 mod translate;
+mod verify_vendors;
 mod water_order;
 mod weather_fix;
 mod weather_chapters;
@@ -280,6 +282,32 @@ enum Command {
         #[arg(long, conflicts_with = "delay")]
         reset: bool,
     },
+    /// Open the BCPack decoded-result cache and print its counters, or
+    /// scan a game folder for streaming assets to size `--cap-gb`.
+    BcpackWarm {
+        /// Override `LARP_DSTORAGE_CACHE_GB` for this process (1..=4096).
+        #[arg(long, value_name = "GB", value_parser = clap::value_parser!(u32).range(1..=4096))]
+        cap_gb: Option<u32>,
+        /// Seconds to wait for the background read before printing counters.
+        #[arg(long, value_name = "SECS", default_value_t = 30)]
+        wait: u32,
+        /// Only scan this folder and report streaming-asset counts; do not touch the cache.
+        #[arg(long, value_name = "GAME_DIR", conflicts_with_all = ["cap_gb", "wait"])]
+        list: Option<PathBuf>,
+    },
+    /// SHA-256 the upscaler and frame-generation DLLs this install would
+    /// load, optionally against a `basename sha256hex` allow-list.
+    VerifyVendors {
+        /// Extra folder to scan (may be repeated).
+        #[arg(long = "dir", value_name = "DIR")]
+        dirs: Vec<PathBuf>,
+        /// Print a line for a family even when it has no hits.
+        #[arg(long)]
+        verbose: bool,
+        /// Compare every hash against this allow-list; mismatches exit 1.
+        #[arg(long, value_name = "FILE")]
+        expect: Option<PathBuf>,
+    },
     /// Inspect or configure NVIDIA's driver profile for larp: shader heap
     /// (`0x001ABC0F`), isolated DXCache directory (`0x00199FFF`), and shader
     /// disk-cache size cap (`0x00AC8497`).
@@ -480,6 +508,8 @@ fn main() -> Result<()> {
                 &title_args,
             )
         }
+        Command::BcpackWarm { cap_gb, wait, list } => bcpack_warm::run(cap_gb, wait, list),
+        Command::VerifyVendors { dirs, verbose, expect } => verify_vendors::run(dirs, verbose, expect),
         Command::Config => show_config(),
         Command::ZipLogs => ziplogs::run(),
         Command::Profiles { data } => profile_pick::preview(&data),

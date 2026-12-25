@@ -358,11 +358,14 @@ fn folder() -> Result<PathBuf, String> {
     let exe = std::env::current_exe()
         .map_err(|e| format!("no replacement shaders: the executable's folder is not known ({e})"))?;
     let at = exe.parent().unwrap_or(Path::new("."));
-    let looked = candidates(at);
+    let mut looked = candidates(at);
+    if let Some(fallback) = std::env::var_os("LARP_SHADER_REPLACE_FALLBACK") {
+        looked.push(PathBuf::from(fallback));
+    }
     looked.iter().find(|d| d.is_dir()).cloned().ok_or_else(|| {
         let looked: Vec<String> = looked.iter().map(|d| d.display().to_string()).collect();
         format!(
-            "no replacement shaders: none of these folders exists: {} (LARP_SHADER_REPLACE=<folder> names another)",
+            "no replacement shaders: none of these folders exists: {} (LARP_SHADER_REPLACE=<folder> names another, LARP_SHADER_REPLACE_FALLBACK=<folder> is the last resort)",
             looked.join(", ")
         )
     })

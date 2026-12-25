@@ -5832,6 +5832,93 @@ pub(super) fn host_is_amd() -> bool {
     HOST_IS_AMD.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+static HOST_IS_INTEL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Tells the translator whether the host GPU is Intel (`VendorId == 0x8086`),
+/// for the forms that follow it ([`intel_forms`]). Called by `larp-gpu` when
+/// the host device is made, before any translation. Ported from Larp a4299b9f.
+pub fn set_host_intel(on: bool) {
+    HOST_IS_INTEL.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether [`set_host_intel`] said the host GPU is Intel.
+pub(super) fn host_is_intel() -> bool {
+    HOST_IS_INTEL.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The forms of a translation that are for an Intel card under Windows (Intel's driver
+/// and its compiler `igc-default64.dll`; #2246), one bit each. Every other host (NVIDIA,
+/// and Intel under Wine, where the programs go to vkd3d-proton and ANV) has none, and its
+/// translations are what they were without them; but this one is AMD's too, where
+/// [`super::WINDOWS_AMD_DEFAULTS`] says so ([`forms_for`]). Ported from Larp b69ac242.
+pub const INTEL_COMMITTED_GUARD: u8 = 1;
+
+/// What is asked of an Intel form by its variable: `1` on whatever the host, `0` off,
+/// unset by the host (an Intel card, not under Wine; or on AMD with Windows defaults).
+fn intel_form_asked(name: &str) -> Option<bool> {
+    match std::env::var(name).ok().as_deref().map(str::trim) {
+        Some("1") => Some(true),
+        Some("0") => Some(false),
+        _ => None,
+    }
+}
+
+/// An Intel form as it comes out: as `asked`, else on an Intel card (or an AMD card
+/// under Windows defaults for the committed guard alone) not under Wine.
+fn intel_form_for(asked: Option<bool>, host: bool, wine: bool) -> bool {
+    asked.unwrap_or(host && !wine)
+}
+
+/// [`intel_forms`] of a host: `asked` for the committed guard; whether its card is
+/// Intel's; whether it is an AMD card in a build with AMD's Windows defaults
+/// ([`super::WINDOWS_AMD_DEFAULTS`]), which takes the committed guard: AMD's Windows
+/// driver hangs the device at an unguarded read of the committed instance after a
+/// miss (#6320). From Larp d6190270.
+fn forms_for(asked: [Option<bool>; 1], intel: bool, amd_defaults: bool, wine: bool) -> u8 {
+    let hosts = [intel || amd_defaults];
+    let bits = [INTEL_COMMITTED_GUARD];
+    bits.into_iter()
+        .zip(asked.into_iter().zip(hosts))
+        .filter(|&(_, (asked, host))| intel_form_for(asked, host, wine))
+        .fold(0, |forms, (bit, _)| forms | bit)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// For tests on this thread: [`intel_forms`] as given, whatever the host and the
+    /// environment say.
+    pub(super) static TEST_INTEL_FORMS: std::cell::Cell<Option<u8>> = const { std::cell::Cell::new(None) };
+}
+
+/// The Intel forms that are on (`INTEL_*` bits): 0 on any host that is not an Intel card
+/// under Windows unless a form's variable asks for it, or it is an AMD card under Windows
+/// in a build with [`super::WINDOWS_AMD_DEFAULTS`] (the committed guard). Part of the
+/// translation cache's key where it is not 0, so the keys of other hosts do not hold it.
+/// The variables are read once; the host is asked at each call (it is told when the
+/// device is made, before any translation).
+pub fn intel_forms() -> u8 {
+    #[cfg(test)]
+    if let Some(forms) = TEST_INTEL_FORMS.get() {
+        return forms;
+    }
+    static ASKED: std::sync::OnceLock<[Option<bool>; 1]> = std::sync::OnceLock::new();
+    let asked = ASKED.get_or_init(|| [intel_form_asked("LARP_COMMITTED_GUARD")]);
+    forms_for(*asked, host_is_intel(), super::WINDOWS_AMD_DEFAULTS && host_is_amd(), super::on_wine())
+}
+
+/// `LARP_COMMITTED_GUARD` ([`INTEL_COMMITTED_GUARD`]): an inline ray query's `Committed*`
+/// getters are read in a block that only a committed triangle hit enters (`rayquery.rs`),
+/// not in every lane with the result selected after. The second is not valid DXR: of a
+/// query that committed nothing only `CommittedStatus` and `CommittedRayT` may be asked.
+/// Intel's Xe2 driver (B570 and B580, 32.0.101.9175) hung the device in the title's
+/// ray-query passes with the second (`DXGI_ERROR_DEVICE_HUNG` at a dispatch of the first
+/// world frames, #2246), found by MaxiMaster3557 (cnf-larp-arc-b580 `55edfe65`). AMD's
+/// Windows driver hangs it with the second too, where the committed instance is read
+/// after a miss (#6320).
+pub(super) fn committed_guard() -> bool {
+    intel_forms() & INTEL_COMMITTED_GUARD != 0
+}
+
 /// Whether BVH builder (`is_spilled`) atomic instructions emit a UAV device
 /// memory fence (`dx.op.barrier(2)`): on by default on AMD GPUs (port of
 /// VIctory-Belobug-AMD `72e748ea` / Larp `builder_fences`), off by default
@@ -20705,6 +20792,58 @@ mod rcp_tests {
         let a = 1.5 * 2.0f32.powi(125);
         let r = rounded(a) + 1;
         assert_eq!(rcp_rounded_bits(a.to_bits(), r), r, "1/{a:e}, one off");
+    }
+}
+
+#[cfg(test)]
+mod intel_form_tests {
+    use super::{
+        INTEL_COMMITTED_GUARD, TEST_INTEL_FORMS, committed_guard, forms_for, intel_form_for,
+    };
+
+    /// An Intel form is on by default on the host it follows and off under Wine; its
+    /// variable decides on any host.
+    #[test]
+    fn an_intel_form_follows_the_host_unless_asked() {
+        assert!(intel_form_for(None, true, false));
+        assert!(!intel_form_for(None, true, true), "not under Wine");
+        assert!(!intel_form_for(None, false, false), "not on another vendor's card");
+        assert!(!intel_form_for(None, false, true));
+        for (host, wine) in [(false, false), (false, true), (true, false), (true, true)] {
+            assert!(intel_form_for(Some(true), host, wine));
+            assert!(!intel_form_for(Some(false), host, wine));
+        }
+    }
+
+    /// A build with AMD's Windows defaults takes the committed guard on an AMD card under
+    /// Windows; a build without them, and Wine, take none there. A variable decides on any
+    /// host.
+    #[test]
+    fn amd_windows_defaults_take_the_committed_guard() {
+        const UNSET: [Option<bool>; 1] = [None];
+        // AMD Windows defaults → committed guard
+        assert_eq!(forms_for(UNSET, false, true, false), INTEL_COMMITTED_GUARD);
+        // AMD Windows defaults but under Wine → nothing
+        assert_eq!(forms_for(UNSET, false, true, true), 0, "not under Wine");
+        // No defaults, no Intel → nothing
+        assert_eq!(forms_for(UNSET, false, false, false), 0, "not without the defaults");
+        // Intel card not under Wine → committed guard
+        assert_eq!(forms_for(UNSET, true, false, false), INTEL_COMMITTED_GUARD);
+        // Intel card under Wine → nothing
+        assert_eq!(forms_for(UNSET, true, false, true), 0);
+        // LARP_COMMITTED_GUARD=0 forces off whatever the host
+        assert_eq!(forms_for([Some(false)], false, true, false), 0);
+        // LARP_COMMITTED_GUARD=1 forces on under Wine on any card
+        assert_eq!(forms_for([Some(true)], false, false, true), INTEL_COMMITTED_GUARD);
+    }
+
+    #[test]
+    fn the_committed_guard_is_its_bit_of_the_forms() {
+        let was = TEST_INTEL_FORMS.replace(Some(0));
+        assert!(!committed_guard());
+        TEST_INTEL_FORMS.set(Some(INTEL_COMMITTED_GUARD));
+        assert!(committed_guard());
+        TEST_INTEL_FORMS.set(was);
     }
 }
 

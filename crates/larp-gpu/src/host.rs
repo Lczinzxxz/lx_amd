@@ -3658,7 +3658,9 @@ fn create() -> windows::core::Result<Host> {
             .ok();
         let desc = adapter.as_ref().and_then(|a| a.GetDesc1().ok()).map(crate::realcard::real_desc);
         let is_amd = desc.as_ref().is_some_and(|d| d.VendorId == 0x1002);
+        let is_intel = desc.as_ref().is_some_and(|d| d.VendorId == 0x8086);
         larp_shader::emit::set_host_amd(is_amd);
+        larp_shader::emit::set_host_intel(is_intel);
         let navi23 = native
             && is_amd
             && desc.as_ref().is_some_and(|d| d.DeviceId == 0x73ff);

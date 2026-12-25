@@ -131,9 +131,18 @@ use crate::{ShaderError, io, ir, resource, structure};
 
 pub use sampler::StaticSampler;
 pub use lower::{
-    bvh_fences_enabled, host_uses_wave32, rdna2_heap_fix_flags, set_host_amd, set_host_max_wave,
-    set_host_rdna2,
+    bvh_fences_enabled, host_uses_wave32, intel_forms, rdna2_heap_fix_flags, set_host_amd,
+    set_host_intel, set_host_max_wave, set_host_rdna2, INTEL_COMMITTED_GUARD,
 };
+
+/// Whether the translator switches made for AMD's Windows driver alone are on by default on
+/// native Windows: `LARP_LOOP_EXIT` and `LARP_JOIN_EDGES` (every vendor); the committed
+/// guard ([`lower::committed_guard`]) on AMD cards. Off: they change the translation for
+/// every card they reach, and AMD's Windows defaults belong with that driver's own
+/// measurements. Each switch still turns on when asked for (`1`); under Wine they are off
+/// by default either way. Motor-amd is AMD-focused by design — defaults are on. Ported from
+/// Larp 6544ea69 + d6190270.
+pub const WINDOWS_AMD_DEFAULTS: bool = true;
 pub use rect::rect_list_gs;
 pub use shader::{
     BYTES_IN_HEAP, CONSTANTS_IN_HEAP, CONSTANTS_REACH, MEMORY_FAULTS, MEMORY_PAGES, memory_pages, ROOT_CBV_SPACE, SAMPLER_SPACE, SLOT_FAULTS, SLOT_MEMORY, SHIFT_STRUCTURE, SLOT_SHIFTS, SLOT_STRIDES,

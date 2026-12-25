@@ -35,15 +35,34 @@ pub(crate) fn hint_family() -> Option<Family> {
     }
     static FIXED: OnceLock<Option<Family>> = OnceLock::new();
     *FIXED.get_or_init(|| {
-        let path = std::env::var_os("LX_DXR_CONTROL_GLYPHS_FILE")?;
-        let profile = std::path::Path::new(&path).file_name()?.to_str()?;
-        match profile.to_ascii_lowercase().as_str() {
-            "lx-controles-playstation.gfx" => Some(Family::PlayStation),
-            "lx-controles-xbox.gfx" => Some(Family::Xbox),
-            "lx-controles-keyboard.gfx" => Some(Family::Keyboard),
-            _ => None,
+        // Combined file name hints the family it was built for.
+        if let Some(path) = std::env::var_os("LX_DXR_CONTROL_GLYPHS_FILE") {
+            if let Some(family) = family_from_file(&path) {
+                return Some(family);
+            }
         }
+        // A per-family override pins that family.
+        for (env, family) in [
+            ("LX_DXR_CONTROL_GLYPHS_XBOX_FILE", Family::Xbox),
+            ("LX_DXR_CONTROL_GLYPHS_PLAYSTATION_FILE", Family::PlayStation),
+            ("LX_DXR_CONTROL_GLYPHS_KEYBOARD_FILE", Family::Keyboard),
+        ] {
+            if std::env::var_os(env).is_some() {
+                return Some(family);
+            }
+        }
+        None
     })
+}
+
+fn family_from_file(path: &std::ffi::OsStr) -> Option<Family> {
+    let profile = std::path::Path::new(path).file_name()?.to_str()?;
+    match profile.to_ascii_lowercase().as_str() {
+        "lx-controles-playstation.gfx" => Some(Family::PlayStation),
+        "lx-controles-xbox.gfx" => Some(Family::Xbox),
+        "lx-controles-keyboard.gfx" => Some(Family::Keyboard),
+        _ => None,
+    }
 }
 
 pub(super) fn set_active(family: Family) {

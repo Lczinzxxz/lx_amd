@@ -1,10 +1,26 @@
 //! Optional replacement of the native controller glyph movie with original art.
 //! Request identity from ProjectLeonida/mandy, `docs/prompt_glyphs.md`.
+//!
+//! One combined movie lives at `LX_DXR_CONTROL_GLYPHS_FILE` and is patched at
+//! runtime by [`live::initial_movie`] to serve a given family. Three per-family
+//! overrides are also honoured when a launcher prefers to ship separate pre-
+//! patched files:
+//!
+//! - `LX_DXR_CONTROL_GLYPHS_XBOX_FILE`
+//! - `LX_DXR_CONTROL_GLYPHS_PLAYSTATION_FILE`
+//! - `LX_DXR_CONTROL_GLYPHS_KEYBOARD_FILE`
+//!
+//! `LX_DXR_CONTROL_GLYPHS_DIR` (or, by default, the executable's own folder)
+//! is scanned for `lx-controles-xbox.gfx`, `lx-controles-playstation.gfx` and
+//! `lx-controles-keyboard.gfx` when neither the combined nor the per-family
+//! envs are set, so a launcher can drop three files next to `lx_dxr.exe` and
+//! have them picked up without any env configuration.
 
 use std::io::Read;
+use std::path::{Path, PathBuf};
 use std::sync::{Once, OnceLock};
 
-use crate::modules::gameinput::prompt_input;
+use crate::modules::gameinput::prompt_input::{self, Family};
 mod live;
 
 const GLYPH_OFFSET: u64 = 0x117d_7000;
@@ -26,16 +42,70 @@ fn valid(movie: &[u8]) -> bool {
         && movie.windows(EXPORT.len()).any(|bytes| bytes == EXPORT)
 }
 
-fn replacement() -> Option<Vec<u8>> {
-    let path = std::env::var_os("LX_DXR_CONTROL_GLYPHS_FILE")?;
+fn read_movie(path: &Path) -> Option<Vec<u8>> {
     let mut movie = Vec::with_capacity(GLYPH_SIZE);
-    let loaded = std::fs::File::open(&path)
+    let loaded = std::fs::File::open(path)
         .and_then(|file| file.take(GLYPH_SIZE as u64 + 1).read_to_end(&mut movie));
     if loaded.is_err() || !valid(&movie) {
-        tracing::warn!(path = %std::path::Path::new(&path).display(), "native control glyphs could not be loaded");
+        tracing::warn!(path = %path.display(), "native control glyphs could not be loaded");
         return None;
     }
     Some(movie)
+}
+
+fn per_family_env(family: Family) -> &'static str {
+    match family {
+        Family::Xbox => "LX_DXR_CONTROL_GLYPHS_XBOX_FILE",
+        Family::PlayStation => "LX_DXR_CONTROL_GLYPHS_PLAYSTATION_FILE",
+        Family::Keyboard => "LX_DXR_CONTROL_GLYPHS_KEYBOARD_FILE",
+    }
+}
+
+fn family_file_name(family: Family) -> &'static str {
+    match family {
+        Family::Xbox => "lx-controles-xbox.gfx",
+        Family::PlayStation => "lx-controles-playstation.gfx",
+        Family::Keyboard => "lx-controles-keyboard.gfx",
+    }
+}
+
+fn discovery_dirs() -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Some(dir) = std::env::var_os("LX_DXR_CONTROL_GLYPHS_DIR") {
+        dirs.push(PathBuf::from(dir));
+    }
+    if let Some(parent) = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf)) {
+        dirs.push(parent);
+    }
+    dirs
+}
+
+fn replacement_for(family: Family) -> Option<Vec<u8>> {
+    if let Some(path) = std::env::var_os(per_family_env(family)) {
+        return read_movie(Path::new(&path));
+    }
+    for dir in discovery_dirs() {
+        let path = dir.join(family_file_name(family));
+        if path.is_file() {
+            return read_movie(&path);
+        }
+    }
+    None
+}
+
+fn replacement() -> Option<Vec<u8>> {
+    if let Some(path) = std::env::var_os("LX_DXR_CONTROL_GLYPHS_FILE") {
+        return read_movie(Path::new(&path));
+    }
+    // When the combined movie is absent but a per-family drop exists next
+    // to the exe, serve the current family's file. The live-switch loop in
+    // `redraw` keeps using the same movie when the family is unchanged.
+    for family in [Family::Xbox, Family::PlayStation, Family::Keyboard] {
+        if let Some(movie) = replacement_for(family) {
+            return Some(movie);
+        }
+    }
+    None
 }
 
 pub(super) fn redraw(original: &[u8]) -> Option<Vec<u8>> {
@@ -86,5 +156,25 @@ mod tests {
         movie[100..100 + EXPORT.len()].copy_from_slice(EXPORT);
         assert!(valid(&movie));
         assert!(!valid(&movie[..movie.len() - 1]));
+    }
+
+    #[test]
+    fn per_family_file_names_round_trip() {
+        for family in [Family::Xbox, Family::PlayStation, Family::Keyboard] {
+            let name = family_file_name(family);
+            assert!(name.starts_with("lx-controles-"));
+            assert!(name.ends_with(".gfx"));
+            let env = per_family_env(family);
+            assert!(env.starts_with("LX_DXR_CONTROL_GLYPHS_"));
+            assert!(env.ends_with("_FILE"));
+        }
+    }
+
+    #[test]
+    fn read_movie_rejects_a_short_file() {
+        let tmp = std::env::temp_dir().join("larp_control_glyphs_short");
+        std::fs::write(&tmp, b"not-a-movie").unwrap();
+        assert!(read_movie(&tmp).is_none());
+        let _ = std::fs::remove_file(&tmp);
     }
 }

@@ -233,4 +233,16 @@
     // the wide form does not translate.
     (0x7168_dd78_1ca7_efb9, Rule::WaveWide),
     (0xd2b1_69b8_2f67_ec5b, Rule::WaveWide),
+    // CS_RTConstantCostShadowsTileClassificationNormalCones (8 x 8 x 1: one console wave, a
+    // thread per 2 x 2 tiles): the tile classifier of the ray-traced local shadows above Low.
+    // Wave-wide values: the first lanes of its light loops and of its lists' reservations. With
+    // no rule each 32-lane host wave classified its half of the group alone. From megafist-dragon
+    // (VODKA #468, GPL-3.0) via recompdev/tequila 94e3ef88. Ported from Larp d4fa0f7d.
+    (0x2620_6188_6907_2a85, Rule::LanePairs),
+    // CS_TraceShadowRays_ScreenSpaceOnlyFullRes (8 x 8 x 1: one console wave, one 8 x 8-pixel
+    // tile). Wave-wide values: the lane counts of VCC (0x1308-0x1330) that choose the whole
+    // tile's path, and the tile's sums over all 64 lanes (0x602c-0x60c4). Same source. The
+    // writers of this program's shadow-mask atlas bytes are already patched in `code.rs` at
+    // fnv 0x40c3_10aa_bce1_82f4; this rule adds the wave-wide form the AMD path needs.
+    (0xeb9a_057a_81d1_8c42, Rule::WaveWide),
 ]

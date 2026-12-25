@@ -2148,9 +2148,15 @@ pub(crate) fn removal_context() -> String {
 /// another thread holds the line.
 pub(crate) fn log_removal_context() {
     static SAID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-    if SAID.swap(true, Ordering::Relaxed) {
+    // Claim admission and the one-time report together, under the same lock,
+    // so [`end_run`] sees this report either from start to finish or not at
+    // all. From Larp d6190270 (v1.4-rc.4, #782).
+    let Some(_report) = FLIGHT_REPORTS.begin_once(&SAID) else {
+        if !SAID.swap(true, Ordering::Relaxed) {
+            tracing::error!("device removal: its context is left out, the run is already ending");
+        }
         return;
-    }
+    };
     tracing::error!("device removal: {}", removal_context());
     crate::tdr::note_removal();
     let line = match LINE.try_lock() {
@@ -2163,7 +2169,7 @@ pub(crate) fn log_removal_context() {
     };
     let flights = flights_of(&line);
     if !flights.is_empty() {
-        say_flights(&flights, "in the line at the removal", 0, true);
+        say_flights_reported(&flights, "in the line at the removal", 0, true);
     }
 }
 
@@ -2791,9 +2797,102 @@ pub(crate) fn fail(what: std::fmt::Arguments) -> ! {
         tracing::error!("device removal: the process ends in 6 s, after vkd3d-proton's fault report (VKD3D_CONFIG={config})");
         std::thread::sleep(std::time::Duration::from_secs(6));
     }
+    end_run(&text)
+}
+
+/// Ends the run ([`ON_FAILURE`]) after the flight reports other threads
+/// are still writing: several threads find a removed device at once, and
+/// ending the process cuts the others' reports off. A report without its
+/// last lists reads as if the lists it did name were the only ones on the
+/// card. From Larp d6190270 (v1.4-rc.4, #782).
+fn end_run(text: &str) -> ! {
+    if !FLIGHT_REPORTS.close_and_wait(FLIGHT_REPORT_WAIT) {
+        tracing::error!(
+            "device removal: a report of the flights was not finished; the lists above are not all of them"
+        );
+    }
     match ON_FAILURE.get() {
-        Some(report) => report(&text),
+        Some(report) => report(text),
         None => std::process::abort(),
+    }
+}
+
+/// How long [`end_run`] waits for the reports. A report is a line per list,
+/// some of them long; the bound is for a reporter that waits for a lock the
+/// failing thread holds.
+const FLIGHT_REPORT_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// The reports of flights being written now ([`say_flights`],
+/// [`log_removal_context`]). Closing admission and draining active reports
+/// use the same mutex, so a report cannot start after the drain observes
+/// zero.
+struct FlightReportState {
+    writing: usize,
+    closing: bool,
+}
+
+struct FlightReports {
+    state: Mutex<FlightReportState>,
+    changed: std::sync::Condvar,
+}
+
+impl FlightReports {
+    const fn new() -> Self {
+        Self {
+            state: Mutex::new(FlightReportState { writing: 0, closing: false }),
+            changed: std::sync::Condvar::new(),
+        }
+    }
+
+    fn begin(&self) -> Option<FlightReport<'_>> {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if state.closing {
+            return None;
+        }
+        state.writing += 1;
+        Some(FlightReport(self))
+    }
+
+    /// Admits and claims a one-time report under the same lock as shutdown.
+    fn begin_once(
+        &self,
+        claimed: &std::sync::atomic::AtomicBool,
+    ) -> Option<FlightReport<'_>> {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if state.closing || claimed.swap(true, Ordering::Relaxed) {
+            return None;
+        }
+        state.writing += 1;
+        Some(FlightReport(self))
+    }
+
+    /// Closes admission before waiting, so zero remains stable after it is
+    /// observed. A timeout leaves admission closed as the process exits.
+    fn close_and_wait(&self, limit: std::time::Duration) -> bool {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.closing = true;
+        let (state, _) = self
+            .changed
+            .wait_timeout_while(state, limit, |state| state.writing != 0)
+            .unwrap_or_else(|e| e.into_inner());
+        state.writing == 0
+    }
+}
+
+static FLIGHT_REPORTS: FlightReports = FlightReports::new();
+
+/// One admitted report, from [`FlightReports::begin`] to its drop. A thread
+/// must not hold one when it calls [`fail`]: it would wait for itself.
+struct FlightReport<'a>(&'a FlightReports);
+
+impl Drop for FlightReport<'_> {
+    fn drop(&mut self) {
+        let mut state = self.0.state.lock().unwrap_or_else(|e| e.into_inner());
+        debug_assert!(state.writing != 0);
+        state.writing -= 1;
+        if state.writing == 0 {
+            self.0.changed.notify_all();
+        }
     }
 }
 
@@ -15646,6 +15745,23 @@ fn flights_of(line: &Line) -> Vec<&Flight> {
 /// (`LARP_D3D12_DRED`). `what` heads every line; `error` says them as
 /// errors, else as warnings.
 fn say_flights(flights: &[&Flight], what: &str, noted: usize, error: bool) {
+    // Admit a report under [`FLIGHT_REPORTS`], so [`end_run`] can wait for it
+    // before the process ends. A caller that already holds admission (such as
+    // [`log_removal_context`]) calls [`say_flights_reported`] instead.
+    // From Larp d6190270 (v1.4-rc.4, #782).
+    let Some(_report) = FLIGHT_REPORTS.begin() else {
+        tracing::warn!(
+            "{what}: a report of {} flights is left out, the run is already ending",
+            flights.len()
+        );
+        return;
+    };
+    say_flights_reported(flights, what, noted, error);
+}
+
+/// Writes flight details for a caller that already holds a report admission
+/// ([`FlightReports::begin`] / [`FlightReports::begin_once`]).
+fn say_flights_reported(flights: &[&Flight], what: &str, noted: usize, error: bool) {
     macro_rules! say {
         ($($t:tt)*) => {
             if error { tracing::error!($($t)*) } else { tracing::warn!($($t)*) }

@@ -272,6 +272,13 @@ fn windows_switch(name: &str) -> bool {
 /// `0` / `1` say otherwise. Part of the translation: the shader cache keys on it
 /// ([`crate::SWITCHES`], and its value as this host takes it). Ported from cool_fox 6becc5fc2.
 pub fn loop_exit() -> bool {
+    // Not while a program is lowered as lane pairs: the flag of a stopped lane is a write that
+    // the pairing refuses (two console lanes would share it). A host of 64-lane waves then took
+    // the split form, whose two host waves can wait for each other for good at a group barrier.
+    // From Larp d6190270 (v1.4-rc.4, #782).
+    if lower::in_lane_pairs() {
+        return false;
+    }
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| windows_switch("LARP_LOOP_EXIT"))
 }

@@ -11,6 +11,7 @@ Copy the `.bat` files from this folder into the root of your `Larp\` folder, the
 1. **`1-Select-Game-Folder.bat`** — opens a folder picker for the directory containing `game_scarlett_master.exe` and writes `game-dir.txt`.
 2. **`2-Fix-NVIDIA-ShaderHeap-RunAsAdmin.bat`** *(NVIDIA GPUs only, run once as Administrator)* — sets the NVIDIA driver shader heap (`2048 MiB` for 12 GB+ VRAM or `1024 MiB` for 8–10 GB VRAM) via `larp.exe nv-profile`.
    - *Optional:* **`2b-Optional-Defender-Exclusion-RunAsAdmin.bat`** *(run as Administrator)* - excludes only `cache\pipelines` from Windows Defender real-time scanning, or removes that exclusion again. The first start writes about 75,000 small files there; Defender used about 4.5% of all processor time during a measured first compilation, so the gain is a few percent at most.
+   - *Optional:* **`2c-Optional-Lock-Pages-In-Memory-RunAsAdmin.bat`** *(run as Administrator, requires logoff/logon afterward)* - grants or revokes the `SeLockMemoryPrivilege` for the current user. Lets Larp keep the title's streaming pager pool pinned in RAM so streaming reads do not stall on a page fault; trades a few GB of pageable memory for steadier frame times during streaming. Option [3] lists who currently has the privilege. No reboot: log off and log back in.
 3. **Launch normally (NOT as Administrator)** using the file that matches your console profile and controller:
 
 | Launcher | Profile | Input Mode | On-Screen Prompts | Notes |

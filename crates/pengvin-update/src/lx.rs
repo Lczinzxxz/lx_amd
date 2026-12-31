@@ -167,7 +167,7 @@ impl Release {
     pub fn download(
         &self,
         folder: &Path,
-        mut progress: impl FnMut(u64, u64) -> bool,
+        progress: impl FnMut(u64, u64) -> bool,
     ) -> Result<PathBuf, String> {
         std::fs::create_dir_all(folder).map_err(|error| error.to_string())?;
         let mut temporary = tempfile::Builder::new()
@@ -175,37 +175,7 @@ impl Release {
             .suffix(".exe")
             .tempfile_in(folder)
             .map_err(|error| error.to_string())?;
-        let response = agent()
-            .get(&self.url)
-            .set("User-Agent", "LX-AMD-Updater")
-            .call()
-            .map_err(|error| error.to_string())?;
-        let mut source = response.into_reader().take(self.size + 1);
-        let mut sha = Sha256::new();
-        let mut received = 0;
-        let mut buffer = [0u8; 64 * 1024];
-        loop {
-            if !progress(received, self.size) {
-                return Err("LX AMD update cancelled".into());
-            }
-            let count = source
-                .read(&mut buffer)
-                .map_err(|error| error.to_string())?;
-            if count == 0 {
-                break;
-            }
-            received += count as u64;
-            if received > self.size {
-                return Err("LX AMD installer is larger than the signed release".into());
-            }
-            temporary
-                .write_all(&buffer[..count])
-                .map_err(|error| error.to_string())?;
-            sha.update(&buffer[..count]);
-        }
-        if received != self.size || format!("{:x}", sha.finalize()) != self.sha256 {
-            return Err("LX AMD installer does not match the signed release".into());
-        }
+        download_verified(&self.url, self.size, &self.sha256, &mut temporary, progress)?;
         temporary
             .as_file()
             .sync_all()
@@ -213,6 +183,48 @@ impl Release {
         let (_, path) = temporary.keep().map_err(|error| error.error.to_string())?;
         Ok(path)
     }
+}
+
+/// Stream a package with an expected size and SHA-256. Discard the output on failure.
+pub fn download_verified(
+    url: &str,
+    size: u64,
+    sha256: &str,
+    mut destination: impl Write,
+    mut progress: impl FnMut(u64, u64) -> bool,
+) -> Result<(), String> {
+    let response = agent()
+        .get(url)
+        .set("User-Agent", "LX-AMD-Updater")
+        .call()
+        .map_err(|error| error.to_string())?;
+    let mut source = response.into_reader().take(size + 1);
+    let mut sha = Sha256::new();
+    let mut received = 0;
+    let mut buffer = [0u8; 64 * 1024];
+    loop {
+        if !progress(received, size) {
+            return Err("LX AMD download cancelled".into());
+        }
+        let count = source
+            .read(&mut buffer)
+            .map_err(|error| error.to_string())?;
+        if count == 0 {
+            break;
+        }
+        received += count as u64;
+        if received > size {
+            return Err("The download is larger than the expected package".into());
+        }
+        destination
+            .write_all(&buffer[..count])
+            .map_err(|error| error.to_string())?;
+        sha.update(&buffer[..count]);
+    }
+    if received != size || format!("{:x}", sha.finalize()) != sha256 {
+        return Err("The download does not match the expected package".into());
+    }
+    Ok(())
 }
 
 #[cfg(test)]

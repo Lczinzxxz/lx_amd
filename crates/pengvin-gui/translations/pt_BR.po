@@ -13493,3 +13493,33 @@ msgstr "O arquivo deste launcher não foi encontrado."
 
 msgid "Close the game before opening another engine."
 msgstr "Feche o jogo antes de abrir outro motor."
+
+msgid "Portable engines"
+msgstr "Motores do portátil"
+
+msgid "LX AMD Vulkan, LX DXR and LX Direto are installed."
+msgstr "LX AMD Vulkan, LX DXR e LX Direto instalados."
+
+msgid "LX AMD Vulkan is included. Install LX DXR and LX Direto in this portable folder."
+msgstr "LX AMD Vulkan já vem incluído. Instale o LX DXR e o LX Direto nesta pasta portátil."
+
+msgid "Install all engines"
+msgstr "Instalar todos os motores"
+
+msgid "Preparing game engines…"
+msgstr "Preparando os motores do jogo…"
+
+msgid "Downloading {engine} · {percent}%"
+msgstr "Baixando {engine} · {percent}%"
+
+msgid "Installing {engine}…"
+msgstr "Instalando {engine}…"
+
+msgid "Open launcher"
+msgstr "Abrir launcher"
+
+msgid "LX DXR (registered)"
+msgstr "LX DXR (registrado)"
+
+msgid "LX Direto (registered)"
+msgstr "LX Direto (registrado)"

@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 ring = "0.17.14"
+serde = { workspace = true, features = ["derive"] }
 tempfile.workspace = true
 ed25519-dalek = { version = "2", default-features = false, features = ["std"] }
 flate2 = "1"

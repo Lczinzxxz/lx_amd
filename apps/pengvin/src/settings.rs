@@ -2730,7 +2730,7 @@ impl Settings {
         });
         if cache_is_internal {
             let fallback = paths::cache_home();
-            tracing::warn!(selected = %self.paths.cache, default = %fallback, "shader cache: use the root folder, not a generated slot");
+            tracing::warn!(selected = %self.paths.cache, default = %fallback.display(), "shader cache: use the root folder, not a generated slot");
             self.paths.cache = Place::new(fallback);
         }
         // Always the folder beside the program; no folder at all is a run without mods.

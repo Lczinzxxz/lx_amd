@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::rc::Rc;
 
 use super::{App, en, s, view, worded};
 
@@ -60,7 +61,7 @@ impl App {
             .cloned()
     }
 
-    pub(super) fn wire_engines(&self) {
+    pub(super) fn wire_engines(self: &Rc<Self>) {
         self.fill_engines();
         let app = self.app();
         let me = self.clone();

@@ -4,14 +4,16 @@ Abra o instalador para preparar o launcher e selecionar a sua instalação do jo
 
 ## Jogar e atualizar
 
-- O LX Menu vem desativado. Ative-o em **Mods** para usar o **F5** no modo história. O launcher também ativa o VISE, que carrega o menu. O Villain Wear usa **F7**.
-- **Alt+Enter** alterna entre janela e tela cheia no motor Vulkan.
-- **Jogar** usa o perfil selecionado. **Preparar shaders** prepara o cache Vulkan do mesmo perfil, com andamento e cancelamento.
+- O LX Menu vem desativado. Ative-o em **Mods** para abrir com **F5** no modo história. O menu funciona com o VISE desligado.
+- **Alt+Enter** alterna entre janela e tela cheia. O **F3** exibe o desempenho e a versão do LX AMD.
+- **Jogar** usa o perfil selecionado. **Preparar shaders** trabalha com o cache do motor selecionado, com andamento e cancelamento. Jogue uma vez no DirectX 12 para registrar os pipelines antes de prepará-los.
+- **Mods → Explorar** busca e instala pacotes do catálogo PengVIn com distribuição para Windows. Esses mods usam a interface do Vulkan. No DirectX 12, o F5 abre o menu de história do LX DXR.
 - **Configurações → Importar e exportar** contém a importação de saves e os botões para abrir os dados e o cache. Leve a pasta do LX AMD quando mover o portátil. Se o jogo estiver em outro caminho no novo PC, selecione a pasta dele.
 - **Configurações → Atualizações → Baixar atualização** abre os lançamentos do LX AMD. Execute o EXE da versão nova com o jogo e o launcher fechados.
 - Os dados do LX DXR 2.0.3 continuam no local do portátil antigo. Importe os saves compatíveis com a opção do launcher ao mudar de motor.
 - O portátil começa no perfil **Padrão**. Os ajustes de resolução, FSR, geração de quadros e Ray Regeneration ficam em **Gráficos**.
-- Em **Configurações → Sistema → Hardware → Motor do jogo**, o modo **Automático** escolhe Vulkan na Radeon e LX DXR (DirectX 12) na GeForce RTX. O botão **Jogar** abre os dois motores. Na primeira abertura do LX DXR, o launcher baixa e verifica o pacote oficial do próprio LX. Os motores usam a mesma pasta do jogo e os salvamentos do perfil, com caches de shaders separados. O modo **Vulkan** continua disponível para testar o driver Vulkan em GeForce RTX.
+- Em **Motores do jogo**, o modo **Automático** escolhe Vulkan na Radeon e LX DXR (DirectX 12) na GeForce RTX. Também é possível selecionar o motor manualmente. Na primeira abertura do LX DXR, o launcher baixa e verifica o pacote oficial do LX. Os motores usam a mesma pasta do jogo e os salvamentos do perfil. Cada motor guarda seu próprio cache.
+- Os dois motores seguem as preferências de abertura e idioma do launcher. Resolução, modo de janela, HDR, texturas, upscaler e geração de quadros são aplicados conforme a compatibilidade do motor e da placa.
 - Em **Motores do jogo → Adicionar launcher**, cadastre outro launcher já instalado.
 
 O portátil guarda `config.toml`, `gui.json`, `saves`, `state`, `mods` e `logs` ao lado do launcher. A pasta de cache pode ficar em outro disco pelo ajuste `paths.cache`. O instalador atualiza o launcher, os componentes gráficos distribuídos e a documentação. Componentes substituídos ficam em `retorno`.

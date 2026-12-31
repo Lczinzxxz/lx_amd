@@ -7,18 +7,24 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 
 use pengvin_core::gpu::{AMD, Gpu, NVIDIA};
+use pengvin_core::hud::Level;
 use pengvin_core::paths;
+use pengvin_game::frame_rate::Interval;
 use pengvin_game::resolution::{Fsr4Preset, Upscaler};
 use pengvin_gpu::console::Console;
 use pengvin_gpu::vk::host::{MenuFacts, Rdna};
+use pengvin_hle::settings::SkipBink;
 use serde::Deserialize;
 
 use super::failure::{At, Failure};
 use super::{Asked, Event, Reporter, child, clock, driver, record, session};
+#[cfg(feature = "launcher")]
+use crate::gui::preferences::Preferences;
 use crate::settings::{FrameGeneration, GameEngine, Settings};
 
 const ENGINE_FOLDER: &str = "motores/lx-dxr";
 const PLAN_SCRIPT: &str = "built-in/lx-dxr/Preparar-DXR.ps1";
+const LX_VERSION: &str = include_str!("../../../../packaging/lx-amd-version.txt");
 
 fn gpu<'a>(settings: &Settings, cards: &'a [Gpu]) -> Option<&'a Gpu> {
     if let Some(picked) = settings.driver.gpu {
@@ -92,6 +98,61 @@ struct Plan {
     profile: BTreeMap<String, String>,
 }
 
+fn presentation(settings: &Settings, warm: bool) -> serde_json::Value {
+    #[cfg(feature = "launcher")]
+    let (christmas, locale) = {
+        let preferences = Preferences::load().ok();
+        let language = preferences.as_ref().map_or("", Preferences::language);
+        (
+            preferences.as_ref().is_some_and(Preferences::christmas_splash),
+            pengvin_gui::locale::chosen(language).code.replace('_', "-"),
+        )
+    };
+    #[cfg(not(feature = "launcher"))]
+    let (christmas, locale) = (false, String::from("pt-BR"));
+    let splash = if warm || !settings.title.splash {
+        "off"
+    } else if christmas {
+        "christmas"
+    } else {
+        "normal"
+    };
+    let fps = match settings.display.frame_interval {
+        Interval::Ms(interval) if interval > 0.0 => {
+            let requested = (1000.0 / interval).round() as u32;
+            [240, 144, 120, 60, 40, 30].into_iter().find(|fps| *fps <= requested)
+        }
+        _ => None,
+    };
+    let perf = match settings.display.perf_hud {
+        Level::Off => "0",
+        Level::Mini | Level::Fps => "1",
+        _ => "full",
+    };
+    let generator = match settings.display.frame_generation {
+        FrameGeneration::Off => "off",
+        FrameGeneration::Fsr => "fsr",
+        FrameGeneration::Lite | FrameGeneration::Full => "dlss",
+        FrameGeneration::Xefg => "xess",
+        FrameGeneration::ApexNr => "apex",
+    };
+    serde_json::json!({
+        "version": LX_VERSION.trim(),
+        "splash": splash,
+        "language": locale,
+        "output": settings.display.output.map(|output| output.to_string()),
+        "monitor": settings.display.monitor.as_ref().map(ToString::to_string),
+        "fps": fps,
+        "hdr": settings.display.hdr,
+        "perf": perf,
+        "texture_drop": settings.display.texture_detail.drop(),
+        "skip_intro": settings.title.skip_bink != SkipBink::Off,
+        "fsr3": settings.display.upscaler == Upscaler::Fsr3,
+        "fsr4_lite": settings.display.fsr4_model.short() == "lite",
+        "generator": generator,
+    })
+}
+
 fn prepare(settings: &Settings, card: &Gpu, log: &File, warm: bool) -> Result<Plan, Failure> {
     let script = paths::home().join(PLAN_SCRIPT);
     let console = if settings.title.console == Console::SeriesX { "series-x" } else { "series-s" };
@@ -99,7 +160,8 @@ fn prepare(settings: &Settings, card: &Gpu, log: &File, warm: bool) -> Result<Pl
         Upscaler::Dlss => "dlss",
         Upscaler::Fsr3 | Upscaler::Fsr4 => "fsr",
         Upscaler::Off => "off",
-        Upscaler::Title | Upscaler::Xess => "auto",
+        Upscaler::Xess => "xess",
+        Upscaler::Title => "auto",
     };
     let quality = match settings.display.upscaler_quality {
         Fsr4Preset::NativeAA => "native",
@@ -120,7 +182,8 @@ fn prepare(settings: &Settings, card: &Gpu, log: &File, warm: bool) -> Result<Pl
         .arg("-Pci").arg(format!("{:04x}:{:04x}", card.vendor, card.device_id().unwrap_or_default()))
         .arg("-Console").arg(console)
         .arg("-Upscaler").arg(upscaler)
-        .arg("-Qualidade").arg(quality);
+        .arg("-Qualidade").arg(quality)
+        .env("LX_DXR_LAUNCH_OPTIONS", presentation(settings, warm).to_string());
     let menu_state = settings.title.mods.as_ref()
         .and_then(|folder| fs::read_to_string(folder.join(".pengvin/state.toml")).ok());
     if menu_state.as_deref().and_then(|text| text.parse::<toml::Value>().ok())
@@ -144,9 +207,13 @@ fn prepare(settings: &Settings, card: &Gpu, log: &File, warm: bool) -> Result<Pl
         .map_err(|why| Failure::Tool(format!("Plano do LX DXR inválido: {why}")))?;
     let motor = engine.join("versoes/2.0.3.50/motores/dxr").canonicalize().at(engine.display())?;
     let binary = plan.binary.canonicalize().at(plan.binary.display())?;
-    if binary.parent() != Some(motor.as_path())
-        || !binary.file_name().is_some_and(|name| name == "lx_dxr.exe" || name == "lx_dxr_nvidia.exe")
-    {
+    let published_name = binary.file_name().and_then(|name| name.to_str()).is_some_and(|name| {
+        let stem = if card.vendor == NVIDIA { "lx_dxr_nvidia-lx-" } else { "lx_dxr-lx-" };
+        name.strip_prefix(stem)
+            .and_then(|suffix| suffix.strip_suffix(".exe"))
+            .is_some_and(|sum| sum.len() == 12 && sum.bytes().all(|byte| byte.is_ascii_hexdigit()))
+    });
+    if binary.parent() != Some(motor.as_path()) || !published_name {
         return Err(Failure::Tool("Executável do LX DXR fora da instalação.".into()));
     }
     Ok(plan)
@@ -173,7 +240,8 @@ pub(super) fn run_if_selected(asked: &Asked, reporter: &Reporter, warm: bool) ->
     record::link(&path, "last.log");
     reporter.event(Event::Started { run, profile: resolved.profile.clone(), log: path.clone() });
     reporter.note("LX AMD DirectX 12 · preparando o motor para a placa selecionada.");
-    writeln!(log, "LX AMD DXR 2.0.3.50 · GPU {:04x}:{}", card.vendor, card.device).at(path.display())?;
+    writeln!(log, "LX AMD {} · DirectX 12 · GPU {:04x}:{}", LX_VERSION.trim(), card.vendor, card.device)
+        .at(path.display())?;
     let plan = prepare(settings, card, &log, warm)?;
     if child::stopped() {
         return Ok(Some(ExitCode::FAILURE));

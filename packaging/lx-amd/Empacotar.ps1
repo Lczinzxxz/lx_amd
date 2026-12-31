@@ -5,7 +5,8 @@ param(
     [Parameter(Mandatory)][string]$LXMenu,
     [Parameter(Mandatory)][string]$Vise,
     [Parameter(Mandatory)][string]$Output,
-    [string]$NgxRuntime
+    [string]$NgxRuntime,
+    [Parameter(Mandatory)][string]$DxrRuntime
 )
 $ErrorActionPreference = 'Stop'
 $source = Split-Path (Split-Path $PSScriptRoot)
@@ -61,6 +62,16 @@ Copy-Item -LiteralPath $Vise -Destination (Join-Path $bundledMods 'vise/vise.dll
 $dxrTools = Join-Path $bundled 'lx-dxr'
 New-Item -ItemType Directory -Path $dxrTools -Force | Out-Null
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Preparar-DXR.ps1') -Destination $dxrTools -Force
+$dxrChecksums = Join-Path $DxrRuntime 'verificacao-lx.json'
+$checksums = ConvertFrom-Json -InputObject (Get-Content -LiteralPath $dxrChecksums -Raw)
+foreach ($binary in @('lx_dxr-lx.exe','lx_dxr_nvidia-lx.exe')) {
+    $engine = Join-Path $DxrRuntime $binary
+    if ((Get-FileHash -LiteralPath $engine -Algorithm SHA256).Hash -ne $checksums.$binary) {
+        throw "O executavel $binary nao confere com a compilacao."
+    }
+    Copy-Item -LiteralPath $engine -Destination $dxrTools -Force
+}
+Copy-Item -LiteralPath $dxrChecksums -Destination $dxrTools -Force
 Copy-Item -LiteralPath $Launcher -Destination (Join-Path $payload 'LX AMD.exe')
 foreach ($file in @('LEIA-ME.md', 'gui.json', 'config.toml')) {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $payload

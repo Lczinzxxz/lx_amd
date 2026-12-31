@@ -1,0 +1,120 @@
+diff --git a/crates/larp-gpu/src/pipeline/blobs.rs b/crates/larp-gpu/src/pipeline/blobs.rs
+index f31c3da..c7570c1 100644
+--- a/crates/larp-gpu/src/pipeline/blobs.rs
++++ b/crates/larp-gpu/src/pipeline/blobs.rs
+@@ -618,6 +618,7 @@ pub(super) enum BuildSkip {
+ #[derive(Clone, Copy)]
+ struct BuildOptions {
+     warming: bool,
++    verify_disk_reuse: bool,
+     speculative: bool,
+     cache_only: bool,
+     skipped: Option<BuildSkip>,
+@@ -628,6 +629,7 @@ struct BuildOptions {
+ impl BuildOptions {
+     const DEFAULT: Self = Self {
+         warming: false,
++        verify_disk_reuse: false,
+         speculative: false,
+         cache_only: false,
+         skipped: None,
+@@ -673,6 +675,11 @@ pub(super) fn with_build_options<T>(
+     with_policy(BuildOptions { warming, speculative, ..BuildOptions::DEFAULT }, make)
+ }
+
++/// Offline compute preparation keeps an intact blob without asking D3D12 to load it.
++pub(super) fn with_verified_disk_reuse<T>(make: impl FnOnce() -> T) -> (T, Option<BuildSkip>) {
++    with_policy(BuildOptions { warming: true, verify_disk_reuse: true, ..BuildOptions::DEFAULT }, make)
++}
++
+ /// A startup shadow probe may reuse a blob and has no cold fallback.
+ pub(super) fn with_cached_blob<T>(make: impl FnOnce() -> T) -> T {
+     with_policy(BuildOptions { cache_only: true, ..BuildOptions::DEFAULT }, make).0
+@@ -1022,7 +1029,7 @@ fn pipeline_in_tracked<T>(
+     manifest_key: Option<[u8; 16]>,
+ ) -> windows::core::Result<T> {
+     let options = BUILD_OPTIONS.get();
+-    if options.warming && store.is_some_and(|store| {
++    if options.warming && !options.verify_disk_reuse && store.is_some_and(|store| {
+         if let Some(key) = manifest_key {
+             // A metadata hit alone would hide same-length corruption here.
+             let status = options.warm_probe
+@@ -1049,6 +1056,10 @@ fn pipeline_in_tracked<T>(
+     let kind = KINDS.iter().position(|&k| k == kind).unwrap_or(KINDS.len() - 1);
+     let began = Instant::now();
+     let (found, replace) = match store.map_or(Found::Absent, |store| read(store, name)) {
++        Found::Blob(_) if options.verify_disk_reuse => {
++            PASSED_OVER.fetch_add(1, Relaxed);
++            return Err(skip_build(BuildSkip::BlobOnDisk));
++        }
+         Found::Blob(data) => {
+             let blob = data.payload();
+             let created = Instant::now();
+diff --git a/crates/larp-gpu/src/pipeline/blobs/tests.rs b/crates/larp-gpu/src/pipeline/blobs/tests.rs
+index 0132135..5577994 100644
+--- a/crates/larp-gpu/src/pipeline/blobs/tests.rs
++++ b/crates/larp-gpu/src/pipeline/blobs/tests.rs
+@@ -70,6 +70,39 @@ const A: WindowsIdentity = WindowsIdentity {
+ const BLOB_A: &[u8] = b"driver blob made by A";
+ const BLOB_B: &[u8] = b"driver blob made by B";
+
++#[test]
++fn offline_compute_reuses_only_an_intact_blob() {
++    let scratch = Scratch::new();
++    let store = Store::new(&scratch.0, Scope::NativeWindows(Some(A)));
++    let folder = store.entries.as_ref().unwrap();
++    assert!(write(folder, PSO, BLOB_A, false));
++    let (reused, skip) = with_verified_disk_reuse(|| {
++        pipeline_in::<()>(Some(&store), PSO, "compute", |_| panic!("valid blob needs no driver call"), |_| unreachable!())
++    });
++    assert_eq!(reused.unwrap_err().code(), E_ABORT);
++    assert_eq!(skip, Some(BuildSkip::BlobOnDisk));
++
++    let path = path_of(folder, PSO);
++    let mut damaged = fs::read(&path).unwrap();
++    damaged[HEADER] ^= 1;
++    fs::write(path, damaged).unwrap();
++    let (rebuilt, skip) = with_verified_disk_reuse(|| {
++        pipeline_in(
++            Some(&store),
++            PSO,
++            "compute",
++            |cached| {
++                assert!(cached.is_none());
++                Ok(())
++            },
++            |_| Ok(Arc::from(BLOB_B)),
++        )
++    });
++    assert!(rebuilt.is_ok());
++    assert_eq!(skip, None);
++    await_persistence(&store, BLOB_B);
++}
++
+ struct Scratch(PathBuf);
+
+ impl Scratch {
+diff --git a/crates/larp-gpu/src/pipeline/make.rs b/crates/larp-gpu/src/pipeline/make.rs
+index 5552c35..5d10181 100644
+--- a/crates/larp-gpu/src/pipeline/make.rs
++++ b/crates/larp-gpu/src/pipeline/make.rs
+@@ -258,8 +258,9 @@ impl Pending {
+             && *DEFER_COMPUTE
+             && HEARTBEAT.load(Ordering::Relaxed) != 0
+             && waits_for_all();
++        let offline_compute = compute && OFFLINE_PREPARE.get().is_some();
+         let disk_only = disk_ticket && self.unasked();
+-        let keep_when_cached = keep_resident && !defer_cached_compute && !disk_only;
++        let keep_when_cached = keep_resident && !defer_cached_compute && !disk_only && !offline_compute;
+         let warming = self.needs_blob_only(keep_when_cached);
+         let speculative = may_defer
+             && self.unasked()
+@@ -321,6 +322,8 @@ impl Pending {
+                 super::manifest::forget(key, &expected);
+             }
+             (made, skipped)
++        } else if offline_compute && warming {
++            super::blobs::with_verified_disk_reuse(host)
+         } else {
+             with_build_options(warming, speculative, host)
+         };

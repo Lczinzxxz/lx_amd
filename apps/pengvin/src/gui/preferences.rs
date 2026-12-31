@@ -19,6 +19,9 @@ struct Stored {
     /// The windows' language by its code, as `pt_BR`; empty follows the desktop.
     language: String,
     profile: Option<String>,
+    #[cfg(windows)]
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    lx_launchers: Vec<PathBuf>,
     /// The card Play last ran on, as `vendor:device` in hex.
     gpu: Option<String>,
     evidence_seen: u64,
@@ -90,6 +93,8 @@ impl Default for Stored {
             theme: String::new(),
             language: String::new(),
             profile: None,
+            #[cfg(windows)]
+            lx_launchers: Vec::new(),
             gpu: None,
             evidence_seen: 0,
             report_states: std::collections::BTreeMap::new(),
@@ -145,6 +150,21 @@ impl Preferences {
 
     pub fn set_profile(&mut self, profile: Option<String>) -> Result<(), Failure> {
         self.update(|stored| stored.profile = profile)
+    }
+
+    #[cfg(windows)]
+    pub(super) fn lx_launchers(&self) -> &[PathBuf] {
+        &self.stored.lx_launchers
+    }
+
+    #[cfg(windows)]
+    pub(super) fn set_lx_launcher(&mut self, file: PathBuf, add: bool) -> Result<(), Failure> {
+        self.update(|stored| {
+            stored.lx_launchers.retain(|other| !other.as_os_str().eq_ignore_ascii_case(file.as_os_str()));
+            if add {
+                stored.lx_launchers.push(file);
+            }
+        })
     }
 
     pub fn gpu(&self) -> Option<String> {

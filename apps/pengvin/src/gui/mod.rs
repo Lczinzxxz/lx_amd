@@ -30,6 +30,8 @@ mod reports;
 mod saved_report;
 mod replay;
 mod transfer;
+#[cfg(windows)]
+mod engines;
 pub(crate) mod preferences;
 pub(crate) mod shaders;
 mod space;
@@ -3363,6 +3365,8 @@ impl App {
         let me = self.clone();
         app.on_refresh(move || me.refresh());
         app.on_open(|path| open(&path));
+        #[cfg(windows)]
+        self.wire_engines();
         let me = self.clone();
         app.on_prepare_shaders(move || me.start(Activity::PreparingShaders));
         let me = self.clone();
@@ -3718,6 +3722,7 @@ fn screenshots(app: &App, surface: &pengvin_gui::Offscreen, folder: &Path) -> st
         ("captures", Page::Captures),
         ("photos", Page::Photos),
         ("updates", Page::Updates),
+        ("engines", Page::Engines),
         ("benchmark", Page::Benchmark),
         ("experiments", Page::Experiments),
         ("mods", Page::Mods),

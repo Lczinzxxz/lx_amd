@@ -13475,3 +13475,21 @@ msgstr "Atualizações do LX AMD"
 
 msgid "Close the game before updating."
 msgstr "Feche o jogo antes de atualizar."
+
+msgid "Game engines"
+msgstr "Motores do jogo"
+
+msgid "Add launcher"
+msgstr "Adicionar launcher"
+
+msgid "Choose an installed launcher"
+msgstr "Escolha um launcher instalado"
+
+msgid "Choose an executable or the LX DXR launcher."
+msgstr "Escolha um executável ou o launcher do LX DXR."
+
+msgid "This launcher's file is missing."
+msgstr "O arquivo deste launcher não foi encontrado."
+
+msgid "Close the game before opening another engine."
+msgstr "Feche o jogo antes de abrir outro motor."

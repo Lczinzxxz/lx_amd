@@ -24,7 +24,7 @@ export { Ink, Theme, Tone, Locale, RunStat, RunFact, RunScene, FrameBand }
 export { AskWindow } from "ask.slint";
 export { ShaderWindow, ShaderTotals } from "shaders.slint";
 
-export enum Page { home, mods, profiles, settings, logs, setup, updates, benchmark, details, bindings, captures, experiments, privacy, reports, photos }
+export enum Page { home, mods, profiles, settings, logs, setup, updates, benchmark, details, bindings, captures, experiments, privacy, reports, photos, engines }
 export enum Activity { idle, playing, setting-up, updating, benchmarking }
 export enum ControllerFamily { disconnected, xbox, play-station, nintendo, steam }
 export global Nav {
@@ -42,6 +42,7 @@ export global Nav {
     out property <string> left-shoulder: root.controller-family == ControllerFamily.play-station || root.controller-family == ControllerFamily.steam ? "L1" : root.controller-family == ControllerFamily.nintendo ? "L" : "LB";
     out property <string> right-shoulder: root.controller-family == ControllerFamily.play-station || root.controller-family == ControllerFamily.steam ? "R1" : root.controller-family == ControllerFamily.nintendo ? "R" : "RB";
 }
+export struct LxEngine { label: string, location: string, available: bool }
 export struct PreviousBuild { id: string, short: string, date: string, subject: string, notes: string }
 export enum UpdateStage { sync, verify, build, install }
 // `detail-value` fills the only placeholder in `detail`; `count` is the English "{done} of {total} tasks", filled
@@ -108,7 +109,7 @@ export global App {
     callback discard-bindings();
     in-out property <Page> page;
     changed page => { GraphicsHelp.dismiss(); }
-    out property <int> main-tab: root.page == Page.experiments ? 0 : root.page == Page.mods ? 3 : root.page == Page.benchmark || root.page == Page.details ? 4 : root.page == Page.home || root.page == Page.photos ? 2 : 1;
+    out property <int> main-tab: root.page == Page.experiments ? 0 : root.page == Page.mods ? 3 : root.page == Page.benchmark || root.page == Page.details ? 4 : root.page == Page.home || root.page == Page.photos || root.page == Page.engines ? 2 : 1;
     in property <Activity> activity;
     in property <bool> switching-profile;
     out property <bool> free: root.activity == Activity.idle && !Replay.busy && !root.switching-profile && !Mods.assets-busy && !Mods.build-busy && !root.cleaning;
@@ -485,6 +486,10 @@ export global App {
     in property <string> update-command;
     callback set-update-source(int, string, int, string);
     callback refresh();
+    in property <[LxEngine]> lx-engines;
+    callback add-lx-engine();
+    callback remove-lx-engine(int);
+    callback open-lx-engine(int);
     callback open(string);
     callback choose-game();
     // Whether it opens the title rather than the launcher, and the profile it opens to, as an index into
@@ -1090,7 +1095,7 @@ component Header inherits TitleBar {
     callback switch(Page);
     // The tab a switch lands on lights up at once, while the page still fades.
     property <int> tab: !Nav.leaving ? App.main-tab : Nav.target == Page.experiments ? 0 : Nav.target == Page.mods ? 3
-        : Nav.target == Page.benchmark || Nav.target == Page.details ? 4 : Nav.target == Page.home || Nav.target == Page.photos ? 2 : 1;
+        : Nav.target == Page.benchmark || Nav.target == Page.details ? 4 : Nav.target == Page.home || Nav.target == Page.photos || Nav.target == Page.engines ? 2 : 1;
     height: Ink.header-height; background: Ink.page;
     // It covers the window's top corners, so it rounds them as the window does.
     border-top-left-radius: Ink.window-radius; border-top-right-radius: Ink.window-radius;
@@ -1756,6 +1761,10 @@ component HomePage inherits Rectangle {
                                     label: Locale.t("Prepare shaders"); icon: "layers";
                                     target-height: 42px; enabled: App.free && App.ready;
                                     activate => { App.prepare-shaders(); }
+                                }
+                                if App.windows && App.local-build && App.activity != Activity.playing: TextLink {
+                                    label: Locale.t("Game engines");
+                                    activate => { Nav.go(Page.engines); }
                                 }
                                 stats-card := Rectangle {
                                     width: max(380px, stats-inner.preferred-width);
@@ -3783,6 +3792,42 @@ component PreviousBuilds inherits Card {
     }
 }
 
+component EnginesPage inherits ScrollView {
+    VerticalLayout {
+        padding: Ink.space-5; spacing: Ink.space-4;
+        HorizontalLayout {
+            spacing: Ink.space-3;
+            PageTitle { text: Locale.t("Game engines"); vertical-alignment: center; }
+            Rectangle { horizontal-stretch: 1; }
+            Action { label: Locale.t("Back"); icon: "arrow-left"; activate => { Nav.go(Page.home); } }
+        }
+        Card {
+            VerticalLayout {
+                padding: Ink.space-4; spacing: Ink.space-3;
+                Row { title: "LX AMD · Wing Vulkan";
+                    Action { label: Locale.t("Play"); icon: "play"; enabled: App.ready && App.free;
+                        activate => { App.play(); } }
+                }
+                for engine[index] in App.lx-engines: Row {
+                    title: engine.label; help: engine.available ? engine.location : Locale.t("This launcher's file is missing.");
+                    control-width: 190px;
+                    HorizontalLayout {
+                        spacing: Ink.space-2;
+                        Action { label: Locale.t("Open"); enabled: engine.available && App.free;
+                            activate => { App.open-lx-engine(index); } }
+                        Action { label: Locale.t("Remove"); kind: ActionKind.quiet; enabled: App.free;
+                            activate => { App.remove-lx-engine(index); } }
+                    }
+                }
+                Action { label: Locale.t("Add launcher"); icon: "plus"; enabled: App.free;
+                    activate => { App.add-lx-engine(); } }
+                if App.message != "": Caption { text: Locale.t(App.message); }
+            }
+        }
+        Rectangle { vertical-stretch: 1; }
+    }
+}
+
 component UpdatesPage inherits ScrollView {
     content-width: self.visible-width;
     content-height: max(contents.preferred-height, self.visible-height);
@@ -5438,6 +5483,7 @@ export component AppWindow inherits FramedWindow {
                 if App.activity == Activity.playing: StopAction { verb: Locale.t("Stop"); target-height: 52px; }
             } }
             if App.page == Page.bindings: PageIn { BindingsPage {} }
+            if App.page == Page.engines: PageIn { EnginesPage {} }
             if App.page == Page.settings || App.page == Page.profiles || App.page == Page.logs || App.page == Page.captures
                 || App.page == Page.updates || App.page == Page.privacy: PageIn { SettingsShell {} }
             if App.page == Page.photos: PageIn { PhotosPage {} }

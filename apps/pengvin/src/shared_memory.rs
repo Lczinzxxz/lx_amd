@@ -13,6 +13,10 @@ const LEAST_PINCHED: u64 = 3 * GIB / 2;
 /// 340 MiB more, 58 of them RAM (28 December). Held at 2 GiB, models went missing and textures stayed blurred.
 const LEAST_STREAM_WINDOWS: u64 = 5 * GIB;
 const LEAST_PINCHED_WINDOWS: u64 = 9 * GIB / 2;
+const LOW_RAM_WINDOWS: u64 = 16 * GIB;
+const LOW_RAM_SHRINK_FLOOR: u64 = 2 * GIB;
+const LOW_RAM_LEAST_STREAM: u64 = 3 * GIB;
+const LOW_RAM_LEAST_PINCHED: u64 = 5 * GIB / 2;
 /// With less than this left above where streaming shrinks, what it has not used for a while is given back already.
 const TIGHT_ROOM: u64 = 2 * GIB;
 /// What stays free of Windows' "shared GPU memory", as `shrink_floor` keeps of the RAM.
@@ -80,7 +84,14 @@ impl Machine {
     }
 
     pub(crate) fn shrink_floor(self) -> u64 {
+        if self.low_ram_windows() {
+            return LOW_RAM_SHRINK_FLOOR;
+        }
         self.stop_floor() + if self.pages_out() { 256 * MIB } else { (self.ram / 16).max(768 * MIB) }
+    }
+
+    fn low_ram_windows(self) -> bool {
+        self.pages_out() && self.ram <= LOW_RAM_WINDOWS
     }
 
     /// Whether the system makes room by itself when RAM runs low, and the card's memory is not the RAM.
@@ -91,6 +102,11 @@ impl Machine {
     fn least_stream(self, pinched: bool) -> u64 {
         if let Some(most) = *TEST_LEAST.get_or_init(|| std::env::var("PENGVIN_TEST_LEAST_STREAM_MIB").ok()?.parse::<u64>().ok()) {
             return if pinched { (most - 512) * MIB } else { most * MIB };
+        }
+        // On 16 GiB PCs the normal Windows floor can exceed the title's entire
+        // budget, leaving the guard with no room to release streaming memory.
+        if self.low_ram_windows() {
+            return if pinched { LOW_RAM_LEAST_PINCHED } else { LOW_RAM_LEAST_STREAM };
         }
         match (self.pages_out(), pinched) {
             (true, false) => LEAST_STREAM_WINDOWS,
@@ -321,6 +337,24 @@ fn share_taken(total: u64, real: u64, budget: u64, used: u64) -> u64 {
 #[cfg(all(test, windows))]
 mod windows_share_tests {
     use super::*;
+
+    #[test]
+    fn a_16_gib_desktop_reduces_streaming_before_ram_runs_out() {
+        let machine = Machine {
+            ram: 16272 * MIB,
+            carve_out: 8133 * MIB,
+            gtt: 8134 * MIB,
+            integrated: false,
+        };
+        let budget = 3977 * MIB;
+        let stream = Stream { title_budget: budget, backed: 2022 * MIB, needed: 0 };
+        let healthy = Reading { available: 3 * GIB, gtt_used: 5122 * MIB };
+        let pressured = Reading { available: 1700 * MIB, ..healthy };
+        let at = Instant::now();
+        let mut guard = Guard::new(machine);
+        assert_eq!(guard.step(healthy, Some(stream), at), Step::Hold(Some(budget)));
+        assert_eq!(guard.step(pressured, Some(stream), at), Step::Hold(Some(LOW_RAM_LEAST_STREAM)));
+    }
 
     /// Ryzen AI Max 385, 32 GB, 8 GiB of them set apart: 0 of 0 shared, 11831 of 19354 MiB in one count.
     #[test]

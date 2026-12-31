@@ -12,9 +12,15 @@ def replace(text, old, new, count=1):
 
 root = Path(sys.argv[1]).resolve(strict=True)
 patch = Path(__file__).resolve().parent
-cache_fix = patch / "reutilizar-pipelines.patch"
-subprocess.run(["git", "apply", "--check", str(cache_fix)], cwd=root, check=True)
-subprocess.run(["git", "apply", str(cache_fix)], cwd=root, check=True)
+cache_fix = (patch / "reutilizar-pipelines.patch").read_bytes()
+pipeline = (root / "crates/larp-gpu/src/pipeline/make.rs").read_bytes()
+geforce = b"self.asked.load(Ordering::Relaxed) == u64::MAX"
+if b"let disk_only = disk_ticket && " + geforce in pipeline:
+    # This archived branch has the same predicate directly in the caller.
+    cache_fix = cache_fix.replace(b"disk_ticket && self.unasked()", b"disk_ticket && " + geforce)
+    cache_fix = cache_fix.replace(b"             && self.unasked()\n", b"             && " + geforce + b"\n")
+subprocess.run(["git", "apply", "--check", "-"], input=cache_fix, cwd=root, check=True)
+subprocess.run(["git", "apply", "-"], input=cache_fix, cwd=root, check=True)
 assets = patch.parents[2] / "assets"
 gpu = root / "crates/larp-gpu"
 source = gpu / "src"

@@ -19,6 +19,9 @@ param(
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+# The launcher can inherit a module path for a different PowerShell version.
+$env:PSModulePath = "$(Join-Path $PSHOME 'Modules');$env:PSModulePath"
+Import-Module -Name (Join-Path $PSHOME 'Modules/Microsoft.PowerShell.Utility/Microsoft.PowerShell.Utility.psd1')
 
 $version = '2.0.3.50'
 $base = Join-Path ([IO.Path]::GetFullPath($MotorRoot)) 'versoes'

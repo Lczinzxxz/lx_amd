@@ -13503,8 +13503,8 @@ msgstr "LX AMD Vulkan, LX DXR e LX Direto instalados."
 msgid "LX AMD Vulkan is included. Install LX DXR and LX Direto in this portable folder."
 msgstr "LX AMD Vulkan já vem incluído. Instale o LX DXR e o LX Direto nesta pasta portátil."
 
-msgid "Install all engines"
-msgstr "Instalar todos os motores"
+msgid "Install all"
+msgstr "Instalar todos"
 
 msgid "Preparing game engines…"
 msgstr "Preparando os motores do jogo…"
@@ -13516,10 +13516,19 @@ msgid "Installing {engine}…"
 msgstr "Instalando {engine}…"
 
 msgid "Open launcher"
-msgstr "Abrir launcher"
+msgstr "Abrir"
 
 msgid "LX DXR (registered)"
 msgstr "LX DXR (registrado)"
 
 msgid "LX Direto (registered)"
 msgstr "LX Direto (registrado)"
+
+msgid "Choose the game's folder. You can change it later in Settings."
+msgstr "Escolha a pasta do jogo. Você pode mudar isso depois em Configurações."
+
+msgid "LX AMD finds the game's saves in the folders you add and keeps a copy of any save they replace."
+msgstr "O LX AMD procura os saves nas pastas que você adicionar e guarda uma cópia dos que forem substituídos."
+
+msgid "Install the graphics features your card supports."
+msgstr "Instale os recursos compatíveis com a sua placa de vídeo."

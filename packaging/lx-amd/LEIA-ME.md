@@ -1,6 +1,6 @@
 # LX AMD 2.1
 
-Abra o instalador para preparar o launcher e selecionar a sua instalação do jogo. O pacote inclui o launcher, o motor Vulkan e os componentes gráficos. No primeiro acesso, abra **Componentes Gráficos → Motores do jogo → Instalar todos os motores** para baixar LX DXR e LX Direto. A instalação do jogo é fornecida pelo jogador.
+Abra o instalador para preparar o launcher e selecionar a sua instalação do jogo. O pacote inclui o launcher, o motor Vulkan e os componentes gráficos. No primeiro acesso, abra **Componentes Gráficos → Motores do jogo → Instalar todos** para baixar LX DXR e LX Direto. A instalação do jogo é fornecida pelo jogador.
 
 ## Jogar e atualizar
 

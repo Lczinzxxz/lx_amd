@@ -3510,7 +3510,7 @@ component GameEngineSetup inherits VerticalLayout {
         divider: false;
         control-width: 180px;
         Action {
-            label: App.lx-engines-installing ? Locale.t("Installing…") : root.complete ? Locale.t("Installed") : Locale.t("Install all engines");
+            label: App.lx-engines-installing ? Locale.t("Installing…") : root.complete ? Locale.t("Installed") : Locale.t("Install all");
             icon: root.complete ? "check" : "download";
             enabled: App.free && !root.complete;
             activate => { App.install-lx-engines(); }
@@ -3568,7 +3568,7 @@ component WelcomePage inherits Rectangle {
                     HorizontalLayout { alignment: start; Wordmark { size: 64px; } }
                     VerticalLayout { spacing: Ink.space-2;
                         PageTitle { text: Locale.t("Welcome"); }
-                        BodyText { text: Locale.t("Point WingVIn at your copy of the title. You can change everything here later in Settings."); }
+                        BodyText { text: Locale.t("Choose the game's folder. You can change it later in Settings."); }
                     }
                     Card {
                         HorizontalLayout {
@@ -3612,7 +3612,7 @@ component WelcomePage inherits Rectangle {
                             }
                         }
                     }
-                    Caption { text: Locale.t("WingVIn finds the title's saves anywhere inside the folders you add, and keeps a copy of any save they replace."); }
+                    Caption { text: Locale.t("LX AMD finds the game's saves in the folders you add and keeps a copy of any save they replace."); }
                 }
             }
             if App.welcome-step == 2: PageIn {
@@ -3648,7 +3648,7 @@ component WelcomePage inherits Rectangle {
                     padding-bottom: Ink.space-6;
                     VerticalLayout { spacing: Ink.space-2;
                         PageTitle { text: Locale.t("Graphics Components"); }
-                        BodyText { text: Locale.t("Upscalers and frame generation WingVIn can install for you. Install what your card can use, or skip and come back to it from the home page."); }
+                        BodyText { text: Locale.t("Install the graphics features your card supports."); }
                     }
                     if !App.windows: Card {
                         background: Ink.warn.transparentize(90%);

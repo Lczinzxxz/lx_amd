@@ -10,6 +10,11 @@ fn legacy(file: &Path) -> bool {
         .is_some_and(|name| name.eq_ignore_ascii_case("Abrir-lx_amd.cmd"))
 }
 
+fn is_lx_direto(file: &Path) -> bool {
+    file.file_name()
+        .is_some_and(|name| name.eq_ignore_ascii_case("Clancy Launcher.exe"))
+}
+
 fn ready(file: &Path) -> bool {
     file.is_absolute()
         && file.is_file()
@@ -29,6 +34,8 @@ impl App {
             .map(|file| pengvin_gui::LxEngine {
                 label: if legacy(file) {
                     s("LX DXR")
+                } else if is_lx_direto(file) {
+                    s("LX Direto")
                 } else {
                     s(file
                         .file_stem()

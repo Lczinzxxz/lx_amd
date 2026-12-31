@@ -53,6 +53,21 @@ pengvin_core::choices!(FastShaders {
     FastShaders::Set(false) => "Off",
 });
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GameEngine {
+    #[default]
+    Auto,
+    Vulkan,
+    DirectX12,
+}
+
+pengvin_core::choices!(GameEngine {
+    GameEngine::Auto => "Auto",
+    GameEngine::Vulkan => "Vulkan",
+    GameEngine::DirectX12 => "DirectX 12",
+});
+
 pengvin_core::section! {
     pub struct Settings / SettingsLayer as "General" {
         #[title = "Title Folder"]
@@ -1120,6 +1135,9 @@ pub fn button_line(title: &str, to: Button, label: &str) -> String {
 
 pengvin_core::section! {
     pub struct Driver / DriverLayer {
+        #[title = "Game engine"]
+        #[help = "Automatic uses Vulkan on Radeon and DirectX 12 on GeForce RTX. Both use the selected game folder and saves."]
+        pub game_engine: GameEngine = GameEngine::Auto,
         #[title = "Vulkan Driver"]
         #[help = "AMD cards always use WingVIn's own driver, other cards their Windows driver."]
         pub vulkan: Vulkan = Vulkan::Auto,
@@ -3160,7 +3178,7 @@ fn gpu_settings(
         rdna1_compact_streams: s.run.rdna1_compact_streams,
         card: s.driver.gpu.or_else(|| {
             #[cfg(windows)]
-            if s.driver.nvidia_vulkan_preview {
+            if s.driver.nvidia_vulkan_preview || s.driver.game_engine == GameEngine::Vulkan {
                 return crate::run::driver_windows::preview_card(s, &crate::run::driver::gpus());
             }
             None

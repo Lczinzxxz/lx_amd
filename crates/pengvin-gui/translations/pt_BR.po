@@ -2460,6 +2460,10 @@ msgid "Build from source"
 msgstr "Compilar do código-fonte"
 
 #: crates/pengvin-gui/ui/mods.slint
+msgid "No prebuilt package for Windows."
+msgstr "Pacote pronto para Windows indisponível."
+
+#: crates/pengvin-gui/ui/mods.slint
 msgid "Choose a mods folder first to install community mods."
 msgstr "Escolha uma pasta de mods primeiro para instalar mods da comunidade."
 
@@ -2756,6 +2760,21 @@ msgstr "A média mede a velocidade geral e o 1% mínimo acompanha os quadros mai
 #: crates/pengvin-gui/ui/optimizer.slint
 msgid "Auto"
 msgstr "Automático"
+
+msgid "Game engine"
+msgstr "Motor do jogo"
+
+msgid "Automatic uses Vulkan on Radeon and DirectX 12 on GeForce RTX. Both use the selected game folder and saves."
+msgstr "O modo automático usa Vulkan na Radeon e DirectX 12 na GeForce RTX. Os dois usam a pasta do jogo e os salvamentos selecionados."
+
+msgid "Ready to play · DirectX 12"
+msgstr "Pronto para jogar · DirectX 12"
+
+msgid "Automatic · Radeon on Vulkan, GeForce RTX on DirectX 12"
+msgstr "Automático · Radeon no Vulkan, GeForce RTX no DirectX 12"
+
+msgid "DirectX 12 installs the required DLSS components before launch."
+msgstr "O DirectX 12 instala os componentes do DLSS antes de abrir o jogo."
 
 #: crates/pengvin-gui/ui/optimizer.slint
 msgid "Rendered FPS metric"

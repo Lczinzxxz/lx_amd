@@ -4,4 +4,4 @@ author = "LX AMD"
 description = "F5 abre o menu no modo história. Jogador, armas, veículos, guarda-roupa, teleporte, clima e mundo."
 library = "lx_menu.dll"
 enabled = false
-requires = ["vise"]
+abi = "1.6"

@@ -5,6 +5,7 @@ use std::process::Command;
 use std::rc::Rc;
 
 use super::{App, en, s, view, worded};
+use crate::settings::GameEngine;
 
 fn legacy(file: &Path) -> bool {
     file.file_name()
@@ -78,6 +79,21 @@ impl App {
     pub(super) fn wire_engines(self: &Rc<Self>) {
         self.fill_engines();
         let app = self.app();
+        let me = self.clone();
+        app.on_select_lx_engine_mode(move |index| {
+            if !me.app().get_free() {
+                return;
+            }
+            let engine = match index {
+                0 => GameEngine::Auto,
+                1 => GameEngine::Vulkan,
+                2 => GameEngine::DirectX12,
+                _ => return,
+            };
+            if let Ok(value) = toml::Value::try_from(engine) {
+                me.write("driver.game_engine", Some(&value));
+            }
+        });
         let me = self.clone();
         app.on_add_lx_engine(move || {
             let title = worded(&me.ui, en("Choose an installed launcher"), &[]);

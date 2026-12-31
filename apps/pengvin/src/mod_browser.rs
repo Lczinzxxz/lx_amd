@@ -92,15 +92,16 @@ enum PrebuiltFormat {
     TarGz,
     Zip,
     RawSo,
+    RawDll,
 }
 
-/// Optional third-party prebuilt Linux x86-64 release metadata in `catalog.json`.
+/// Optional third-party prebuilt x86-64 release metadata in `catalog.json`.
 ///
 /// Always downloaded over public unauthenticated HTTPS (never sends PengVIn dev credentials to
 /// third-party hosts) and verified against `sha256` before extraction or installation.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PrebuiltRelease {
-    /// Direct public HTTPS URL to a `.tar.gz`, `.tgz`, `.zip`, or raw `.so` release hosted by the
+    /// Direct public HTTPS URL to a `.tar.gz`, `.tgz`, `.zip`, `.so`, or `.dll` release hosted by the
     /// mod author (e.g. third-party GitHub Releases, Codeberg, GitLab, or a community mirror).
     #[serde(default)]
     pub url: String,
@@ -182,8 +183,10 @@ impl PrebuiltRelease {
             Ok(PrebuiltFormat::Zip)
         } else if lower.ends_with(".so") {
             Ok(PrebuiltFormat::RawSo)
+        } else if lower.ends_with(".dll") {
+            Ok(PrebuiltFormat::RawDll)
         } else {
-            bail!("unsupported prebuilt package format {name:?} (expected .tar.gz, .tgz, .zip, or .so)");
+            bail!("unsupported prebuilt package format {name:?} (expected .tar.gz, .tgz, .zip, .so, or .dll)");
         }
     }
 }
@@ -378,6 +381,9 @@ pub struct CatalogMod {
     pub upstream: String,
     #[serde(default)]
     pub prebuilt: Option<PrebuiltRelease>,
+    /// Native Windows x86-64 build. `prebuilt` remains the Linux release.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub windows_prebuilt: Option<PrebuiltRelease>,
     #[serde(default)]
     pub assets: Vec<AssetPack>,
     /// Files it works without, which the player can add to its data folder.
@@ -418,7 +424,7 @@ impl CatalogMod {
             item.source_link = Some(link);
         }
         ensure!(
-            item.has_source() || item.prebuilt.is_some(),
+            item.has_source() || item.prebuilt.is_some() || item.windows_prebuilt.is_some(),
             "mod {} must provide a source path, a source link or a prebuilt release",
             item.id
         );
@@ -436,6 +442,11 @@ impl CatalogMod {
         );
         if let Some(prebuilt) = &item.prebuilt {
             validate_prebuilt(&item.id, prebuilt)?;
+            ensure!(prebuilt.format()? != PrebuiltFormat::RawDll, "Linux package for {} is a DLL", item.id);
+        }
+        if let Some(prebuilt) = &item.windows_prebuilt {
+            validate_prebuilt(&item.id, prebuilt)?;
+            ensure!(prebuilt.format()? != PrebuiltFormat::RawSo, "Windows package for {} is a Linux library", item.id);
         }
         validate_assets(&item, &item.assets)?;
         packs::keep_usable(&mut item);
@@ -446,6 +457,10 @@ impl CatalogMod {
     /// pinned link to its own (`source`).
     pub fn has_source(&self) -> bool {
         !self.path.is_empty() || self.source_link.is_some()
+    }
+
+    pub fn host_prebuilt(&self) -> Option<&PrebuiltRelease> {
+        if cfg!(windows) { self.windows_prebuilt.as_ref() } else { self.prebuilt.as_ref() }
     }
 
     /// Tells this entry apart from another source's entry for the same mod: see [`entry_key`].
@@ -478,7 +493,7 @@ impl CatalogMod {
         } else {
             true
         };
-        let prebuilt = |item: &Self| item.prebuilt.as_ref().map(|p| p.sha256.to_ascii_lowercase());
+        let prebuilt = |item: &Self| item.host_prebuilt().map(|p| p.sha256.to_ascii_lowercase());
         let assets = |item: &Self| -> Vec<(String, Vec<AssetExtract>)> {
             item.assets
                 .iter()
@@ -699,6 +714,19 @@ fn is_safe_segment(value: &str) -> bool {
         && !value.contains('\\')
         && !value.contains("..")
         && !value.chars().any(char::is_control)
+        && (!cfg!(windows) || is_windows_filename(value))
+}
+
+fn is_windows_filename(value: &str) -> bool {
+    if value.ends_with(['.', ' ']) || value.contains([':', '<', '>', '"', '|', '?', '*']) {
+        return false;
+    }
+    let stem = value.split('.').next().unwrap_or_default().trim_end().to_ascii_uppercase();
+    if matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$") {
+        return false;
+    }
+    let port = stem.strip_prefix("COM").or_else(|| stem.strip_prefix("LPT"));
+    !port.is_some_and(|n| matches!(n, "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"))
 }
 
 fn is_safe_relative(value: &str) -> bool {
@@ -772,7 +800,7 @@ fn validate_assets(item: &CatalogMod, packs: &[AssetPack]) -> Result<()> {
     for pack in packs {
         validate_prebuilt(&item.id, &pack.archive)?;
         ensure!(
-            pack.archive.format()? != PrebuiltFormat::RawSo,
+            matches!(pack.archive.format()?, PrebuiltFormat::Zip | PrebuiltFormat::TarGz),
             "asset archive for {} must be a .zip or .tar.gz",
             item.id
         );
@@ -852,7 +880,7 @@ pub fn status_of(item: &CatalogMod, mods_root: &Path) -> ModStatus {
         }
         let version_changed = !item.version.is_empty() && record.version != item.version;
         let prebuilt_changed = record.method == InstallMethod::Prebuilt
-            && item.prebuilt.as_ref().is_some_and(|p| {
+            && item.host_prebuilt().is_some_and(|p| {
                 !record.prebuilt_sha256.is_empty()
                     && !record.prebuilt_sha256.eq_ignore_ascii_case(&p.sha256)
             });
@@ -862,7 +890,11 @@ pub fn status_of(item: &CatalogMod, mods_root: &Path) -> ModStatus {
             && record.source_tree != item.source_tree;
         let assets_changed = record.assets_sha256 != item.asset_shas();
         let changed = version_changed || source_tree_changed || prebuilt_changed || assets_changed;
-        if changed && item.refusal().is_none() {
+        let can_update = !cfg!(windows) || match record.method {
+            InstallMethod::Source => item.has_source() || item.host_prebuilt().is_some(),
+            InstallMethod::Prebuilt => item.host_prebuilt().is_some(),
+        };
+        if changed && can_update && item.refusal().is_none() {
             return ModStatus::UpdateAvailable {
                 installed_version: record.version,
                 latest_version: item.version.clone(),
@@ -874,7 +906,7 @@ pub fn status_of(item: &CatalogMod, mods_root: &Path) -> ModStatus {
         let version = declared(&folder, "version").unwrap_or_default();
         return if !item.origin_key.is_empty() {
             ModStatus::OtherSource { version }
-        } else if item.refusal().is_some() {
+        } else if item.refusal().is_some() || (cfg!(windows) && item.host_prebuilt().is_none()) {
             ModStatus::Installed { version, managed: true }
         } else {
             ModStatus::UpdateAvailable { installed_version: version, latest_version: item.version.clone() }
@@ -1630,7 +1662,8 @@ fn fetch_catalog_radicle() -> Result<CatalogSnapshot> {
 }
 
 fn browser_cache_dir() -> PathBuf {
-    paths::cache_home().join("mod-browser")
+    let home = if cfg!(windows) { paths::data_home() } else { paths::cache_home() };
+    home.join("mod-browser")
 }
 
 /// Configures `origin` in `checkout` to point at `url` (required for promisor partial clones).
@@ -2115,7 +2148,13 @@ fn search_path() -> OsString {
     let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
         .map(|v| std::env::split_paths(&v).collect())
         .unwrap_or_default();
-    let cargo_bin = paths::home().join(".cargo/bin");
+    let cargo_home = std::env::var_os("CARGO_HOME").map(PathBuf::from).filter(|p| p.is_absolute());
+    let user_home = if cfg!(windows) {
+        std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_else(paths::home)
+    } else {
+        paths::home()
+    };
+    let cargo_bin = cargo_home.unwrap_or_else(|| user_home.join(".cargo")).join("bin");
     if !dirs.contains(&cargo_bin) {
         dirs.push(cargo_bin);
     }
@@ -2144,11 +2183,14 @@ fn ends_with_us(cmd: &mut Command) {
 fn ends_with_us(_cmd: &mut Command) {}
 
 fn on_path(tool: &str, path: &OsString) -> bool {
-    if tool.contains('/') {
+    if tool.contains(['/', '\\']) {
         return Path::new(tool).is_file();
     }
-    // The suffix is empty on Linux, `.exe` on Windows.
-    let file = format!("{tool}{}", std::env::consts::EXE_SUFFIX);
+    let file = if cfg!(windows) && !tool.to_ascii_lowercase().ends_with(".exe") {
+        format!("{tool}.exe")
+    } else {
+        tool.to_owned()
+    };
     std::env::split_paths(path).any(|dir| dir.join(&file).is_file())
 }
 
@@ -2463,7 +2505,7 @@ fn check_install_ownership(mods_root: &Path, item: &CatalogMod) -> Result<()> {
 #[cfg(windows)]
 fn verify_elf_mod(path: &Path) -> Result<()> {
     ensure!(
-        pengvin_runtime::mods::library_name::is_mod(path),
+        pengvin_runtime::mods::library_name::has_entry(path),
         "library is not a 64-bit Windows DLL exporting a PengVIn mod entry point"
     );
     Ok(())
@@ -2512,6 +2554,13 @@ fn ensure_no_symlinks_or_specials(dir: &Path) -> Result<()> {
         let entry = entry?;
         let path = entry.path();
         let meta = fs::symlink_metadata(&path).with_context(|| path.display().to_string())?;
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+            ensure!(meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0,
+                "prebuilt archive contains disallowed reparse point {}", path.display());
+        }
         if meta.file_type().is_symlink() {
             bail!("prebuilt archive contains disallowed symlink {}", path.display());
         } else if meta.is_dir() {
@@ -2525,8 +2574,7 @@ fn ensure_no_symlinks_or_specials(dir: &Path) -> Result<()> {
 
 fn validate_entry_paths(listing: &str) -> Result<()> {
     let mut count = 0usize;
-    for raw in listing.lines() {
-        let line = raw.trim();
+    for line in listing.lines() {
         if line.is_empty() {
             continue;
         }
@@ -2538,7 +2586,11 @@ fn validate_entry_paths(listing: &str) -> Result<()> {
                 Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
                     bail!("prebuilt archive contains unsafe path {line:?}");
                 }
-                Component::CurDir | Component::Normal(_) => {}
+                Component::CurDir => {}
+                Component::Normal(name) => {
+                    ensure!(!cfg!(windows) || name.to_str().is_some_and(is_windows_filename),
+                        "prebuilt archive contains an invalid Windows path {line:?}");
+                }
             }
         }
         count += 1;
@@ -2686,7 +2738,7 @@ fn extract_zip(archive: &Path, extracted: &Path, name: &str) -> Result<()> {
     Ok(())
 }
 
-/// Generates a minimal `mod.toml` when a third-party release ships a raw `.so` without a manifest.
+/// Generates a minimal `mod.toml` when a third-party release ships a library without a manifest.
 fn synthesize_manifest(item: &CatalogMod) -> Result<String> {
     let mut table = toml::map::Map::new();
     table.insert("name".into(), toml::Value::String(item.name.clone()));
@@ -2710,7 +2762,7 @@ fn synthesize_manifest(item: &CatalogMod) -> Result<String> {
     toml::to_string_pretty(&toml::Value::Table(table)).context("serializing mod.toml")
 }
 
-/// Verifies SHA-256, extracts (`.tar.gz`/`.zip`) or wraps (raw `.so`), validates the ELF library,
+/// Verifies SHA-256, extracts an archive or wraps a raw library, validates the native entry point,
 /// and atomically stages a third-party prebuilt release into `mods_root/<id>`, merging in the
 /// folder [`fetch_assets`] laid out.
 pub(crate) fn install_prebuilt_file(
@@ -2743,7 +2795,7 @@ pub(crate) fn install_prebuilt_file(
 
     let stage_result = (|| -> Result<()> {
         match format {
-            PrebuiltFormat::RawSo => {
+            PrebuiltFormat::RawSo | PrebuiltFormat::RawDll => {
                 verify_elf_mod(downloaded)?;
                 fs::copy(downloaded, staging.join(&item.library))
                     .with_context(|| downloaded.display().to_string())?;
@@ -2757,7 +2809,7 @@ pub(crate) fn install_prebuilt_file(
                 match format {
                     PrebuiltFormat::TarGz => extract_tar_gz(downloaded, &extracted, &item.name)?,
                     PrebuiltFormat::Zip => extract_zip(downloaded, &extracted, &item.name)?,
-                    PrebuiltFormat::RawSo => unreachable!(),
+                    PrebuiltFormat::RawSo | PrebuiltFormat::RawDll => unreachable!(),
                 }
                 ensure_no_symlinks_or_specials(&extracted)?;
 
@@ -2935,7 +2987,7 @@ fn fetch_assets(
         let ext = match archive.format()? {
             PrebuiltFormat::TarGz => "tar.gz",
             PrebuiltFormat::Zip => "zip",
-            PrebuiltFormat::RawSo => bail!("asset archive for {} must be a .zip or .tar.gz", item.id),
+            PrebuiltFormat::RawSo | PrebuiltFormat::RawDll => bail!("asset archive for {} must be a .zip or .tar.gz", item.id),
         };
         let sha = archive.sha256.to_ascii_lowercase();
         let name = format!("{sha}.{ext}");
@@ -2996,7 +3048,7 @@ fn lay_out_assets(archive: &Path, item: &CatalogMod, pack: &AssetPack, dest: &Pa
     match pack.archive.format()? {
         PrebuiltFormat::TarGz => extract_tar_gz(archive, extracted, &item.name)?,
         PrebuiltFormat::Zip => extract_zip(archive, extracted, &item.name)?,
-        PrebuiltFormat::RawSo => bail!("asset archive for {} must be a .zip or .tar.gz", item.id),
+        PrebuiltFormat::RawSo | PrebuiltFormat::RawDll => bail!("asset archive for {} must be a .zip or .tar.gz", item.id),
     }
     ensure_no_symlinks_or_specials(extracted)?;
     // Whole files and folders are moved out of the extracted tree, so a file inside a folder
@@ -3222,15 +3274,9 @@ fn sync_pinned(
 }
 
 fn select_prebuilt(item: &CatalogMod, mode: InstallMode) -> Option<&PrebuiltRelease> {
-    // The catalog's releases are Linux libraries: Windows builds from source.
-    if cfg!(windows) {
-        return None;
-    }
     match mode {
-        InstallMode::PrebuiltPreferred => item.prebuilt.as_ref(),
         InstallMode::SourceOnly if item.has_source() => None,
-        // Prebuilt-only third-party dependency still installs from its verified release.
-        InstallMode::SourceOnly => item.prebuilt.as_ref(),
+        _ => item.host_prebuilt(),
     }
 }
 
@@ -3248,8 +3294,9 @@ pub fn install_mod(
     let plan = resolve_install_plan(&snapshot.catalog, target, mods_root)?;
     for item in &plan.build_order {
         ensure!(
-            !cfg!(windows) || item.has_source(),
-            "{} only has a Linux build: it cannot be installed on Windows.",
+            !cfg!(windows) || select_prebuilt(item, mode).is_some()
+                || (mode == InstallMode::SourceOnly && item.has_source()),
+            "{} has no prebuilt package for Windows. Select Build from source if it is available.",
             item.name
         );
         if let Some(why) = item.refusal() {
@@ -3388,6 +3435,7 @@ pub fn install_mod(
                 PrebuiltFormat::TarGz => "tar.gz",
                 PrebuiltFormat::Zip => "zip",
                 PrebuiltFormat::RawSo => "so",
+                PrebuiltFormat::RawDll => "dll",
             };
             let downloaded = dl_dir.path().join(format!("{}.{ext}", item.id));
             curl_download_public(
@@ -3457,6 +3505,10 @@ pub fn install_mod(
     }
 
     for id in &plan.enable_ids {
+        // On Windows, only an explicit action on VISE may change its switch.
+        if cfg!(windows) && id == "vise" && key_id(target) != "vise" {
+            continue;
+        }
         pengvin_runtime::mods::save_enabled_override(mods_root, id, true)
             .with_context(|| format!("enabling {id}"))?;
     }

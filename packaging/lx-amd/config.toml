@@ -10,7 +10,7 @@ refresh_slots = true
 frame_generation = "off"
 
 [run]
-precompile = "first"
+precompile = "off"
 warm_objects = false
 
 [paths]

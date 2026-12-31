@@ -137,12 +137,10 @@ fn vise_row_key(root: &Path) -> Option<String> {
     }
 }
 
-/// Whoever adds a mod for VISE wants it to run: VISE is switched on with it.
+/// Importing a plugin leaves the player's VISE switch alone.
 fn vise_enable_hint(root: &Path) -> &'static str {
     if mods::switched_on(root, "vise") {
         ""
-    } else if mods::save_enabled_override(root, "vise", true).is_ok() {
-        " VISE is now switched on."
     } else {
         " Enable VISE in the Mods list to load it."
     }
@@ -535,9 +533,10 @@ fn import_zip(root: &Path, archive: &Path) -> Result<ImportOutcome> {
     // 2. A mod that comes with an installer of its own. Adding a mod never runs a program: the player starts it, and it
     // finds VISE.
     if content.join("setup").join("setup.py").is_file() {
-        let _ = vise_enable_hint(root);
         #[cfg(windows)]
-        mods::installers::show_vise(root);
+        if mods::switched_on(root, "vise") {
+            mods::installers::show_vise(root);
+        }
         bail!("This mod has its own installer. Unzip it, start its installer and choose WingVIn.exe as the program that runs the game.");
     }
 

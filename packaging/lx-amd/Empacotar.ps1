@@ -3,7 +3,6 @@ param(
     [Parameter(Mandatory)][string]$Launcher,
     [Parameter(Mandatory)][string]$Runtime,
     [Parameter(Mandatory)][string]$LXMenu,
-    [Parameter(Mandatory)][string]$LXMenuNative,
     [Parameter(Mandatory)][string]$Vise,
     [Parameter(Mandatory)][string]$Output,
     [string]$NgxRuntime
@@ -55,13 +54,13 @@ Copy-Item -LiteralPath $LXMenu -Destination (Join-Path $menuPackage 'lx_menu.dll
 $menuSource = Join-Path $source 'mods/lx-menu'
 Copy-Item -LiteralPath (Join-Path $menuSource 'icon.png') -Destination $menuPackage
 Copy-Item -LiteralPath (Join-Path $menuSource 'windows.toml') -Destination (Join-Path $menuPackage 'mod.toml')
-$natives = Join-Path $menuPackage 'natives'
-New-Item -ItemType Directory -Path $natives | Out-Null
-Copy-Item -LiteralPath $LXMenuNative -Destination (Join-Path $natives 'lx_menu.asi')
 foreach ($license in @('LICENSE-LIF', 'LICENSE-KEROSENE.txt')) {
-    Copy-Item -LiteralPath (Join-Path $menuSource "classic/lif/$license") -Destination $natives
+    Copy-Item -LiteralPath (Join-Path $menuSource "classic/lif/$license") -Destination $menuPackage
 }
 Copy-Item -LiteralPath $Vise -Destination (Join-Path $bundledMods 'vise/vise.dll') -Force
+$dxrTools = Join-Path $bundled 'lx-dxr'
+New-Item -ItemType Directory -Path $dxrTools -Force | Out-Null
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Preparar-DXR.ps1') -Destination $dxrTools -Force
 Copy-Item -LiteralPath $Launcher -Destination (Join-Path $payload 'LX AMD.exe')
 foreach ($file in @('LEIA-ME.md', 'gui.json', 'config.toml')) {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $payload

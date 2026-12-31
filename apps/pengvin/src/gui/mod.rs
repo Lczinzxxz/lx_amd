@@ -690,6 +690,14 @@ impl App {
             app.set_profiles(view::model(view::profiles(snapshot)));
             let check_items = view::checks(snapshot);
             let is_ready = snapshot.loaded.as_ref().is_ok_and(|loaded| loaded.plan.is_ok());
+            #[cfg(windows)]
+            app.set_lx_engine_mode(snapshot.loaded.as_ref().map_or(0, |loaded| {
+                match loaded.resolved.settings.driver.game_engine {
+                    settings::GameEngine::Auto => 0,
+                    settings::GameEngine::Vulkan => 1,
+                    settings::GameEngine::DirectX12 => 2,
+                }
+            }));
             app.set_checks_mark(view::checks_mark(&check_items, is_ready));
             app.set_checks(view::model(check_items));
             app.set_performance_history(snapshot.loaded.as_ref().is_ok_and(|l| l.resolved.settings.run.performance_history));

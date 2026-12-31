@@ -246,6 +246,12 @@ constexpr uint32_t kBuild = 1794606036u;
 constexpr uint64_t kPinRva = 0x381A110, kUnpinRva = 0x205D410;
 constexpr uint64_t kVehicleTask = 0xB160382E3F59FF92ull, kPedTask = 0x50C400F33D4A0D55ull;
 constexpr uint64_t kCreateVehicle = 0xE964952958DEF7B3ull, kCreatePed = 0x84FAC91ED5FE7B56ull;
+// VISE owns the script tokens and holds these requests until the title completes them.
+constexpr uint64_t kTrackedVehicle = 0x5649534554525631ull, kTrackedPed = 0x5649534554525031ull;
+constexpr uint64_t kTrackedResult = 0x5649534554525231ull, kTrackedRelease = 0x5649534554525831ull;
+constexpr uint64_t kTrackedCancel = 0x5649534554524331ull;
+constexpr uint64_t kGiveInventoryItem = 0x5649534547495631ull;
+constexpr uint32_t kFitReplace = 2, kFitStore = 3;
 inline uint64_t g_imgLo = 0, g_imgHi = 0;
 inline int g_slot = -1;
 
@@ -424,19 +430,52 @@ inline bool finish(uint64_t task, Entity* out) {
     return exists(*out);
 }
 
+inline int startTask(uint64_t native, uint64_t type, const uint64_t* cells, uint32_t count, uint64_t* task) {
+    const Ped owner = me();
+    const auto deadline = GetTickCount64() + 2000;
+    while (playerReady(owner)) {
+        const int rc = lxNativeTask(native, type, cells, count, task);
+        if (rc != SHVI_E_NOT_READY || GetTickCount64() >= deadline) return rc;
+        WAIT(0);
+    }
+    return SHVI_E_NOT_READY;
+}
+
 inline bool createWith(uint64_t native, uint64_t type, const uint64_t* cells, uint32_t n, Entity* out, const char* what) {
     if (!ready()) { logLine("LX: jogo nao pronto para criar"); return false; }
     const Ped owner = me();
     if (!pinCapacity() || !exists(owner) || !ownerReady() || me() != owner || !exists(owner) || !worldReady()) return false;
     uint64_t task = 0;
-    const int rc = lxNativeTask(native, type, cells, n, &task);
+    const int rc = startTask(native, type, cells, n, &task);
     if (rc != 0 || !task) { char b[96]; snprintf(b, sizeof b, "LX: criar %s: a tarefa nao saiu (rc=%d)", what, rc); logLine(b); return false; }
     const bool ok = finish(task, out);
     if (!ok) { char b[96]; snprintf(b, sizeof b, "LX: criar %s: terminou sem entidade", what); logLine(b); }
     return ok;
 }
 
+inline bool createTracked(uint64_t native, uint64_t key, Vector3 pos, float heading, Entity* out) {
+    *out = Entity{};
+    const Ped owner = me();
+    if (!playerReady(owner) || !ownerReady() || !playerReady(owner)) return false;
+    const auto ticket = vh::invoke<uint32_t>(native, key, pos, heading);
+    if (!ticket) return false;
+    struct Result { uint64_t state; Entity entity; };
+    constexpr uint64_t pending = 1, ready = 2;
+    const auto deadline = GetTickCount64() + 12000;
+    while (GetTickCount64() < deadline && playerReady(owner)) {
+        const auto result = vh::invoke<Result>(kTrackedResult, ticket);
+        if (result.state == ready && exists(result.entity)) *out = result.entity;
+        if (result.state != pending) break;
+        WAIT(0);
+    }
+    if (!out->valid() && nativeExists(kTrackedCancel)) vh::invoke<void>(kTrackedCancel, ticket);
+    vh::invoke<void>(kTrackedRelease, ticket);
+    return out->valid();
+}
+
 inline bool vehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out) {
+    if (nativeExists(kTrackedVehicle) && nativeExists(kTrackedResult) && nativeExists(kTrackedRelease))
+        return createTracked(kTrackedVehicle, key, pos, heading, out);
     uint64_t cells[13] = {key, 0, 0, 0xFFFFFFFF00000000ull};
     memcpy(&cells[4], &pos, 12);
     memcpy(&cells[6], &heading, 4);
@@ -446,6 +485,8 @@ inline bool vehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out) {
 }
 
 inline bool ped(uint64_t key, Vector3 pos, float heading, Ped* out) {
+    if (nativeExists(kTrackedPed) && nativeExists(kTrackedResult) && nativeExists(kTrackedRelease))
+        return createTracked(kTrackedPed, key, pos, heading, out);
     uint64_t cells[13] = {key, 0, 0, 0, 1, 0, 1, 0, 0, static_cast<uint32_t>(-15793149), 1, 0, 0};
     memcpy(&cells[1], &pos, 16);
     memcpy(&cells[3], &heading, 4);
@@ -457,10 +498,15 @@ inline bool giveItemRaw(const Ped& p, uint32_t item, uint64_t c3, uint64_t c4, u
     if (!ready() || !exists(p) || !worldReady() || !pinCapacity()) return false;
     uint64_t args[9] = {p.a, p.b, 0, 0, item, c3, c4, c5, 0};
     uint64_t task = 0;
-    const int rc = lxNativeTask(0xF6B90B9A3B4F8493ull, kVehicleTask, args, 9, &task);
+    const int rc = startTask(0xF6B90B9A3B4F8493ull, kVehicleTask, args, 9, &task);
     if (rc != 0 || !task || !readable(task, 0x40)) { char b[96]; snprintf(b, sizeof b, "LX: dar item: tarefa nao saiu (rc=%d)", rc); logLine(b); return false; }
     std::array<uint64_t, 8> result{};
     return waitTask(task, 90, result);
+}
+
+inline bool giveInventoryItem(const Ped& p, uint32_t item, uint32_t fit) {
+    if (!exists(p) || !worldReady()) return false;
+    return vh::invoke<int>(kGiveInventoryItem, p, item, 1u, fit) == 1;
 }
 }  // namespace vspawn
 
@@ -540,6 +586,7 @@ inline constexpr uint32_t kJasonStory = 0x072B3FF4u;
 inline constexpr uint32_t kLuciaStory = 0xD058819Fu;
 
 inline Ped loadedStoryPed(uint32_t hash) {
+    if (!nativeExists(0xCFF4391AEED220A9ull)) return Ped{};
     const Entity record = PERSCHAR::VI_GET_PERSISTENT_CHARACTER(hash);
     if (!record.valid() || !PERSCHAR::_IS_PERSISTENT_CHARACTER_VALID(record)) return Ped{};
     const Ped ped = PERSCHAR::_GET_PERSCHAR_PED_INDEX(record);
@@ -549,8 +596,10 @@ inline Ped loadedStoryPed(uint32_t hash) {
 // Reads the persistent character associated with a live ped without creating a record.
 inline uint32_t storyCharOf(const Ped& p) {
     if (!exists(p)) return 0;
-    const uint32_t hash = uint32_t(PERSCHAR::VI_GET_PERSCHAR_CHARACTER_HASH(p));
-    if (hash) return hash;
+    if (nativeExists(0xE14D40F7F7B2B95Dull)) {
+        const uint32_t hash = uint32_t(PERSCHAR::VI_GET_PERSCHAR_CHARACTER_HASH(p));
+        if (hash) return hash;
+    }
     for (const uint32_t protagonist : {kJasonStory, kLuciaStory})
         if (loadedStoryPed(protagonist) == p) return protagonist;
     return 0;
@@ -1009,6 +1058,7 @@ inline void fillAmmo(const Ped& p, uint32_t w) {
 inline bool carried(const Ped& p, uint32_t w) { return WEAPON::IS_PED_CARRYING_WEAPON(p, w) != FALSE; }
 inline bool hasWeapon(const Ped& p, uint32_t w) {
     if (carried(p, w) || WEAPON::HAS_PED_GOT_WEAPON(p, w, 0, FALSE)) return true;
+    if (!nativeExists(0x0368842118780FA2ull)) return false;
     const int inv = INVENTORY::_INVENTORY_GET_INVENTORY_ID_FROM_PED(p);
     if (inv == 0 || inv == -1) return false;
     return INVENTORY::_INVENTORY_GET_INVENTORY_ITEM_COUNT_WITH_ITEMID(inv, w, FALSE) > 0;
@@ -1028,7 +1078,14 @@ inline bool giveOne(const Ped& p, uint32_t w, uint64_t fit) {
 // replaces one and removes it instead of dropping it.
 inline bool giveWeapon(const Ped& p, uint32_t w, bool equip) {
     if (!exists(p) || !worldReady()) return false;
-    if (!carried(p, w)) {
+    if (nativeExists(vspawn::kGiveInventoryItem)) {
+        if (!hasWeapon(p, w)) {
+            if (!vspawn::giveInventoryItem(p, w, vspawn::kFitReplace)) return false;
+            const auto deadline = GetTickCount64() + 6500;
+            while (GetTickCount64() < deadline && exists(p) && worldReady() && !hasWeapon(p, w)) WAIT(0);
+            if (!exists(p) || !worldReady() || !hasWeapon(p, w)) return false;
+        }
+    } else if (!carried(p, w)) {
         giveOne(p, w, kFitKeep);
         for (int i = 0; i < 30 && exists(p) && !carried(p, w); ++i) WAIT(0);
         if (!exists(p) || !worldReady()) return false;

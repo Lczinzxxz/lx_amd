@@ -11,7 +11,7 @@ Abra o instalador para preparar o launcher e selecionar a sua instalação do jo
 - **Configurações → Atualizações → Baixar atualização** abre os lançamentos do LX AMD. Execute o EXE da versão nova com o jogo e o launcher fechados.
 - Os dados do LX DXR 2.0.3 continuam no local do portátil antigo. Importe os saves compatíveis com a opção do launcher ao mudar de motor.
 - O portátil começa no perfil **Padrão**. Os ajustes de resolução, FSR, geração de quadros e Ray Regeneration ficam em **Gráficos**.
-- Em uma Radeon compatível, use o LX AMD Vulkan normalmente. Em uma GeForce RTX, **Configurações → Sistema → Hardware → Vulkan NVIDIA (experimental)** habilita a prévia com DLSS Super Resolution e Ray Reconstruction, conforme a capacidade detectada no driver. Em um PC com duas GPUs, escolha uma delas em **Hardware** para substituir a seleção automática.
+- Em **Configurações → Sistema → Hardware → Motor do jogo**, o modo **Automático** escolhe Vulkan na Radeon e LX DXR (DirectX 12) na GeForce RTX. O botão **Jogar** abre os dois motores. Na primeira abertura do LX DXR, o launcher baixa e verifica o pacote oficial do próprio LX. Os motores usam a mesma pasta do jogo e os salvamentos do perfil, com caches de shaders separados. O modo **Vulkan** continua disponível para testar o driver Vulkan em GeForce RTX.
 - Em **Motores do jogo → Adicionar launcher**, cadastre outro launcher já instalado.
 
 O portátil guarda `config.toml`, `gui.json`, `saves`, `state`, `mods` e `logs` ao lado do launcher. A pasta de cache pode ficar em outro disco pelo ajuste `paths.cache`. O instalador atualiza o launcher, os componentes gráficos distribuídos e a documentação. Componentes substituídos ficam em `retorno`.

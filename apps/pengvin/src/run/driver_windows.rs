@@ -13,7 +13,7 @@ use pengvin_gpu::vk::host::{MenuFacts, Rdna};
 use serde::{Deserialize, Serialize};
 
 use super::driver::Driver;
-use crate::settings::{Settings, Vulkan};
+use crate::settings::{GameEngine, Settings, Vulkan};
 
 #[derive(Serialize, Deserialize)]
 struct Tried {
@@ -85,7 +85,8 @@ fn amd(settings: &Settings, cards: &[Gpu]) -> bool {
 
 /// Native NVIDIA Vulkan uses the Windows driver and requires an explicit opt-in.
 fn preview_allowed(settings: &Settings) -> bool {
-    settings.driver.nvidia_vulkan_preview && !settings.driver.overrides_icd()
+    (settings.driver.nvidia_vulkan_preview || settings.driver.game_engine == GameEngine::Vulkan)
+        && !settings.driver.overrides_icd()
         && matches!(settings.driver.vulkan, Vulkan::Auto | Vulkan::Host)
 }
 

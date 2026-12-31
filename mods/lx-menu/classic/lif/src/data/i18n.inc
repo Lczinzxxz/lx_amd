@@ -44,6 +44,7 @@ static const Entry kEntries[] = {
     {"O jogo não recriou o NPC", "Game failed to recreate NPC", nullptr},
     {"Protagonistas", "Protagonists", nullptr},
     {"Tirando a roupa", "Undressing", nullptr},
+    {"Guarda-roupa indisponível neste motor para o personagem atual", "Wardrobe unavailable for this character on this engine", nullptr},
     {"Tirar a roupa só funciona no jogo 1.0.2.1", "Stripping only in 1.0.2.1", nullptr},
     {"Este modelo não tem roupas que dê para tirar", "Model has no removable clothes", nullptr},
     {"Nada para tirar", "Nothing to remove", nullptr},

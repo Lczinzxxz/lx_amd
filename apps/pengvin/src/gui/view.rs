@@ -38,6 +38,8 @@ use super::{logs, said};
 const PROFILE_COLOURS: [u32; 6] = [0xdc1a43, 0x7d8cff, 0x4cc38a, 0xffb02e, 0xf2413f, 0xb4abae];
 
 pub struct Loaded {
+    #[cfg(windows)]
+    pub directx: bool,
     pub resolved: Resolved,
     pub inherited_monitor: Option<String>,
     pub entries: Vec<Entry>,
@@ -106,7 +108,13 @@ impl Snapshot {
             let resettable = resettable(&resolved, &values, &graphics);
             let inherited_monitor = values.inherited.iter().find(|entry| entry.key == "display.monitor")
                 .and_then(|entry| entry.value.as_ref()?.as_str()).map(str::to_owned);
-            let mut entries = entries(&resolved, values.current, &connectors);
+            #[cfg(windows)]
+            let dxr_dlss = crate::run::dxr::offers_dlss(&resolved.settings, &gpus);
+            #[cfg(not(windows))]
+            let dxr_dlss = false;
+            let mut entries = entries(&resolved, values.current, &connectors, dxr_dlss);
+            #[cfg(not(windows))]
+            entries.retain(|entry| entry.key != "driver.game_engine");
             let files = driver.dlss_files(&resolved.settings, &gpus);
             let regeneration = driver.supports_ray_regeneration(&resolved.settings, &gpus);
             let reconstruction = (regeneration || files.native || driver.family == settings::Family::Nvidia)
@@ -151,7 +159,25 @@ impl Snapshot {
                 entries.retain(|entry| entry.key != "driver.nvidia_vulkan_preview");
             }
             let preview = preview::stage(&resolved.settings, &driver, &gpus, install::stable_release());
+            let vulkan_plan = || Plan::inspect(&resolved.settings, &resolved.file, &driver, bus.as_ref()).map(|(_, mut notes)| {
+                if !notes.iter().any(|note| matches!(note, Note::Memory)) {
+                    notes.extend(memory_refused());
+                }
+                notes
+            });
+            #[cfg(windows)]
+            let directx = crate::run::dxr::requested(&resolved.settings, &gpus);
+            #[cfg(windows)]
+            let plan = if directx {
+                crate::run::dxr::check(&resolved.settings, &gpus).map(|()| Vec::new()).map_err(|why| vec![why])
+            } else {
+                vulkan_plan()
+            };
+            #[cfg(not(windows))]
+            let plan = vulkan_plan();
             Loaded {
+                #[cfg(windows)]
+                directx,
                 neural_candidate: neural.is_some(),
                 neural_installed: pengvin_gpu::vk::dlssnr::installed(&resolved.settings.paths.dlssnr(), neural.is_some_and(driver::rdna3)),
                 native_dlss: files.native,
@@ -163,12 +189,7 @@ impl Snapshot {
                 resettable,
                 inherited_monitor,
                 graphics,
-                plan: Plan::inspect(&resolved.settings, &resolved.file, &driver, bus.as_ref()).map(|(_, mut notes)| {
-                    if !notes.iter().any(|note| matches!(note, Note::Memory)) {
-                        notes.extend(memory_refused());
-                    }
-                    notes
-                }),
+                plan,
                 bus,
                 #[cfg(windows)]
                 warnings: crate::run::pc_windows::warnings(&resolved.settings),
@@ -289,7 +310,12 @@ pub(super) fn neural_rendering_issue(supported: bool, installed: bool) -> Option
     })
 }
 
-fn entries(resolved: &Resolved, mut entries: Vec<Entry>, connectors: &[pengvin_linux::drm::ConnectorInfo]) -> Vec<Entry> {
+fn entries(
+    resolved: &Resolved,
+    mut entries: Vec<Entry>,
+    connectors: &[pengvin_linux::drm::ConnectorInfo],
+    dxr_dlss: bool,
+) -> Vec<Entry> {
     use crate::settings::{FrameGeneration, NeuralLayers, NeuralModel};
     let display = &resolved.settings.display;
     let fsr_path = resolved.settings.paths.fsr4();
@@ -435,7 +461,7 @@ fn entries(resolved: &Resolved, mut entries: Vec<Entry>, connectors: &[pengvin_l
             }
             shared::UPSCALER => {
                 let selected = display.upscaler;
-                if cfg!(windows) && setup::dlss_refusal(&resolved.settings).is_some()
+                if cfg!(windows) && !dxr_dlss && setup::dlss_refusal(&resolved.settings).is_some()
                     && let Shape::Choice { options, .. } = &mut entry.shape
                 {
                     let dlss = Choice::new(&Upscaler::Dlss, "").value;
@@ -445,6 +471,7 @@ fn entries(resolved: &Resolved, mut entries: Vec<Entry>, connectors: &[pengvin_l
                 entry.help = match selected {
                     Upscaler::Xess if !resolved.settings.verified_xess() => en("XeSS installs before launch."),
                     Upscaler::Xess => en("Intel XeSS on Vulkan."),
+                    Upscaler::Dlss if dxr_dlss => en("DirectX 12 installs the required DLSS components before launch."),
                     Upscaler::Dlss if !Step::Dlss.installed(&resolved.settings) => {
                         if setup::dlss_files(&resolved.settings).native_only() {
                             if cfg!(windows) { en("DLSS is missing: install it in Graphics Components.") } else { en("DLSS installs before launch.") }
@@ -458,7 +485,7 @@ fn entries(resolved: &Resolved, mut entries: Vec<Entry>, connectors: &[pengvin_l
                     _ => en("Renders lower, then upscales. FSR 4 needs RDNA 2+. DLSS and XeSS install from Graphics Components."),
                 };
                 // Also with d4r's files in place: they don't make it run.
-                if selected == Upscaler::Dlss && let Some(why) = setup::dlss_refusal(&resolved.settings) {
+                if selected == Upscaler::Dlss && !dxr_dlss && let Some(why) = setup::dlss_refusal(&resolved.settings) {
                     entry.help = why;
                 }
             }
@@ -817,7 +844,11 @@ pub fn checks(snapshot: &Snapshot) -> Vec<CheckItem> {
         check(title, detail, Mark::Problem, action)
     }).collect();
     // Not from the plan's notes: with d4r's files in place there is nothing to install, and it still can't run.
-    let no_dlss = loaded.plan.is_ok() && settings.display.upscaler == Upscaler::Dlss && setup::dlss_refusal(settings).is_some();
+    #[cfg(windows)]
+    let uses_vulkan = !loaded.directx;
+    #[cfg(not(windows))]
+    let uses_vulkan = true;
+    let no_dlss = uses_vulkan && loaded.plan.is_ok() && settings.display.upscaler == Upscaler::Dlss && setup::dlss_refusal(settings).is_some();
     if no_dlss {
         let (detail, action) = if setup::dlss_asks(settings) {
             (en("Needs a file from NVIDIA. The title starts with FSR."), CheckAction::Setup)
@@ -1038,6 +1069,10 @@ pub fn headline(snapshot: &Snapshot) -> &'static str {
     let Ok(loaded) = &snapshot.loaded else {
         return en("Configuration error");
     };
+    #[cfg(windows)]
+    if loaded.directx && loaded.plan.is_ok() {
+        return en("Ready to play · DirectX 12");
+    }
     match &loaded.plan {
         // Ready and Picked can start the title, as Home's Play says: only a stage still to go keeps it from playing.
         Ok(_) if matches!(loaded.preview, Some(Stage::Ready | Stage::Picked)) => en("NVIDIA preview, expect problems"),

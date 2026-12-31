@@ -514,7 +514,7 @@ impl App {
         self.mods.borrow_mut().updates = updates;
         self.refresh_shelf(select, None);
         // The catalogue's mods are built for Linux: on Windows it is neither shown nor asked for updates.
-        if catalogued && !cfg!(windows) && self.mods.borrow().browser.last_source.is_none() {
+        if catalogued && self.mods.borrow().browser.last_source.is_none() {
             self.browser_refresh();
         }
     }

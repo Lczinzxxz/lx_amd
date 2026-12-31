@@ -673,7 +673,7 @@ fn web_catalog(text: &str, link: &SourceLink) -> Result<Catalog> {
             item.workspace = false;
             item.source_tree.clear();
         }
-        let usable = item.has_source() || item.prebuilt.is_some();
+        let usable = item.has_source() || item.prebuilt.is_some() || item.windows_prebuilt.is_some();
         if !usable {
             tracing::warn!(id = item.id, "catalog entry left out: a catalog on a website has no folder to build it from");
         }

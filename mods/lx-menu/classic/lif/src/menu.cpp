@@ -1312,8 +1312,10 @@ void npcLook(int dir) {
 }
 Ped g_outfitPed;
 int g_outfitNum = -1;
+Ped g_undressedPed;
 
 void stopStripping() {
+    g_undressedPed = Ped{};
     if (!S.stayUndressed) return;
     S.stayUndressed = false;
     saveConfig();
@@ -1352,47 +1354,72 @@ void cycleOutfit(int dir) {
 }
 
 // ---- clothes off (metaped.hpp, Kerosene) ----
-// Jason and Lucia: their body comes from the wardrobe, so their clothes come off even with no body layer listed.
-bool storyBody() {
-    if (!transformed()) return true;
-    const Model* m = findPed(modelOf(me()));
-    return m && std::string(m->cat) == "Protagonistas";
+// Only a known borrowed NPC may use the direct MetaPed path. An unidentified live
+// story ped must never fall through to it when the persistence natives are absent.
+bool borrowedNpc(const Ped& p) {
+    if (me() != p || !exists(p) || p == basePed()) return false;
+    const Model* model = findPed(modelOf(p));
+    return model && strcmp(model->cat, "Protagonistas") != 0;
 }
 
 void stripMe() {
+    const Ped p = me();
     if (wardrobe::playingStory()) {  // Jason / Lucia: through the wardrobe, so the body is rebuilt whole (no holes)
         const int male = wardrobe::activeStoryMale();
-        post("Tirando a roupa", [male] {
+        stopStripping();
+        post("Tirando a roupa", [male, p] {
+            if (p != me() || !playerReady(p) || wardrobe::activeStoryMale() != male)
+                return notify("O personagem mudou. Tente de novo");
             const wardrobe::JobTarget target(male);
             notify(wardrobe::takeAll());
         });
         return;
     }
-    post("Tirando a roupa", [] {
-        Ped p = me();
+    if (!borrowedNpc(p)) {
+        stopStripping();
+        logLine("LX F5: remocao de roupas bloqueada: personagem sem guarda-roupa confirmado");
+        return notify("Guarda-roupa indisponível neste motor para o personagem atual");
+    }
+    if (!post("Tirando a roupa", [p] {
+        if (!playerReady(p) || !borrowedNpc(p)) {
+            stopStripping();
+            return notify("O personagem mudou. Tente de novo");
+        }
         std::vector<uint32_t> cats;
-        if (!metaped::supported()) return notify("Tirar a roupa só funciona no jogo 1.0.2.1");
-        if (!metaped::read(p, &cats)) return notify("Este modelo não tem roupas que dê para tirar");
+        if (!metaped::supported() || !metaped::read(p, &cats)) {
+            stopStripping();
+            return notify("Este modelo não tem roupas que dê para tirar");
+        }
         bool bodyless = false;
         std::vector<uint32_t> req = metaped::plan(cats, false, S.forceStrip, &bodyless);
         if (req.empty()) return notify("Nada para tirar");
-        if (!metaped::remove(p, req)) return notify("O jogo recusou (desligado nesta sessão)");
+        if (!metaped::remove(p, req)) {
+            stopStripping();
+            return notify("O jogo recusou (desligado nesta sessão)");
+        }
+        if (S.stayUndressed) g_undressedPed = p;
         // The game rebuilds the look over the next frames; what comes back gets one more call.
         std::vector<uint32_t> now;
         for (int i = 0; i < 3; ++i) {
             WAIT(i == 0 ? 300 : 700);
-            if (!exists(p) || !metaped::read(p, &now)) break;
+            if (!playerReady(p) || !borrowedNpc(p) || !metaped::read(p, &now)) {
+                stopStripping();
+                return;
+            }
             std::vector<uint32_t> back;
             for (uint32_t c : req)
                 if (std::find(now.begin(), now.end(), c) != now.end()) back.push_back(c);
             if (back.empty()) break;
-            metaped::remove(p, back);
+            if (!metaped::remove(p, back)) {
+                stopStripping();
+                return notify("O jogo recusou (desligado nesta sessão)");
+            }
         }
         if (bodyless && !S.forceStrip)
             notify(fmt("%d acessórios tirados; este NPC não tem corpo sob a roupa (ligue \"Forçar\")", int(req.size())));
         else
             notify(fmt("%d peças tiradas", int(req.size())));
-    });
+    })) stopStripping();
 }
 
 void dressMe() {
@@ -1408,8 +1435,9 @@ void dressMe() {
         return;
     }
     const Ped p = me();
+    if (!borrowedNpc(p)) return notify("Guarda-roupa indisponível neste motor para o personagem atual");
     post("Vestindo", [p] {
-        if (me() != p || !exists(p)) return notify("O personagem mudou. Tente de novo");
+        if (!playerReady(p) || !borrowedNpc(p)) return notify("O personagem mudou. Tente de novo");
         if (metaped::dress(p)) return notify("Roupa de volta");
         if (!transformed()) return notify("O jogo não vestiu de novo");
         notify(changeModelKeepingWeapons(modelOf(p), true) ? "Roupa de volta" : "O jogo não vestiu de novo");
@@ -1418,10 +1446,10 @@ void dressMe() {
 
 void tickUndressed() {
     std::vector<uint32_t> cats;
-    Ped p = me();
-    if (!metaped::read(p, &cats)) return;
+    const Ped p = g_undressedPed;
+    if (!playerReady(p) || !borrowedNpc(p) || !metaped::read(p, &cats)) return stopStripping();
     std::vector<uint32_t> req = metaped::plan(cats, false, S.forceStrip);
-    if (!req.empty()) metaped::remove(p, req);
+    if (!req.empty() && !metaped::remove(p, req)) stopStripping();
 }
 
 // ---- animations: the game's scenario sets (LeonidaTools, MIT: src/animations.cpp and its generated list) ----
@@ -4948,6 +4976,8 @@ void startTyping() {
 }
 
 void activate(Row& r) {
+    if (r.kind == ACTION || r.kind == TOGGLE || r.kind == CHOICE)
+        logLine(("LX F5: selecionado " + r.label).c_str());
     switch (r.kind) {
         case TOGGLE: {
             if (!r.flag) break;
@@ -6047,6 +6077,9 @@ void workerMain() {
 // loads its own copy from %TEMP% too. The first copy to start owns this mutex; any other stays idle. ViceHook's
 // Insert reload unloads the old copy (closing the mutex) before it loads the new one.
 HANDLE g_instance = nullptr;
+
+// Link the menu translation unit when Cargo links the native objects.
+extern "C" void lx_link_menu() {}
 
 BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
     if (reason == DLL_PROCESS_ATTACH) {

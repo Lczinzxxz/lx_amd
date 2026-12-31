@@ -1,4 +1,4 @@
-# LX Menu for PengVIn. Windows registers the original story menu with VISE.
+# LX Menu for PengVIn. Windows builds the classic story menu as a native mod.
 # Build from the workspace:
 #   cargo build -p lx-menu
 [package]
@@ -15,8 +15,8 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 pengvin-mod = { path = "../../crates/pengvin-mod" }
 
-[target.'cfg(windows)'.dependencies]
-vise-bridge = { path = "../vise-bridge" }
+[build-dependencies]
+cc = "1.11.3"
 
 [lints]
 workspace = true

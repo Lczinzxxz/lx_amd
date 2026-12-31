@@ -323,7 +323,11 @@ inline Places placesOf(uint32_t item) {
 
 inline bool ensureOwned(uint32_t id) {
     if (owned(id)) return true;
-    if (!vspawn::giveItemRaw(storyPedNow(), id, 1ull | (0xFFFFFFFFull << 32), 0xE4DF46D5ull << 32, 1))
+    const Ped ped = storyPedNow();
+    const bool queued = nativeExists(vspawn::kGiveInventoryItem)
+        ? vspawn::giveInventoryItem(ped, id, vspawn::kFitStore)
+        : vspawn::giveItemRaw(ped, id, 1ull | (0xFFFFFFFFull << 32), 0xE4DF46D5ull << 32, 1);
+    if (!queued)
         return reload() && owned(id);
     for (int i = 0; i < 20; ++i) {
         if (reload() && owned(id)) return true;
@@ -393,7 +397,7 @@ inline std::string takeAll() {
     int n = 0;
     const std::vector<Owned> before = g_c.items;
     for (const Owned& o : before) {
-        if (!o.worn || !catalog(o.item)) continue;
+        if (!o.worn || isBody(o.item) || !catalog(o.item)) continue;
         equip(g_c.inv, o.guid, false);
         ++n;
         WAIT(0);

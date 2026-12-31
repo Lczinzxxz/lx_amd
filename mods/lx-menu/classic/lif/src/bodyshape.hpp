@@ -1593,13 +1593,9 @@ uint64_t pedObject() { return metaped::pedObject(game::me()); }
 // Which story character a ped is. VI_GET_PERSCHAR_CHARACTER_HASH answers 0 for the live ped in most of the game (it
 // wants the persistent record), so, as game.cpp does, Jason's and Lucia's records are also asked which ped is theirs.
 int whoOf(const Ped& p) {
-    const uint32_t ch = uint32_t(PERSCHAR::VI_GET_PERSCHAR_CHARACTER_HASH(p));
+    const uint32_t ch = game::storyCharOf(p);
     if (ch == kJasonHash) return JASON;
     if (ch == kLuciaHash) return LUCIA;
-    for (int w : {JASON, LUCIA}) {
-        const Entity pc = PERSCHAR::VI_GET_PERSISTENT_CHARACTER(w == JASON ? kJasonHash : kLuciaHash)  /* larping: read, never create */;
-        if (pc.valid() && PERSCHAR::_GET_PERSCHAR_PED_INDEX(pc) == p) return w;
-    }
     return -1;
 }
 // The answer is kept for the same ped (a switch between Jason and Lucia is another ped) and asked again every 2 s.

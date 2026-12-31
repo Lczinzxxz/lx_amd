@@ -9,6 +9,8 @@ mod desktop;
 pub mod driver;
 #[cfg(windows)]
 pub(crate) mod driver_windows;
+#[cfg(windows)]
+pub(crate) mod dxr;
 pub mod failure;
 pub mod hung;
 pub mod lock;
@@ -505,6 +507,14 @@ pub(crate) fn gpu_flag((vendor, device): (u32, u32)) -> Result<Flag, Failure> {
 
 fn started(asked: &Asked, command: &str, wanted: &Wanted<'_>, reporter: &Reporter) -> ExitCode {
     let play = !wanted.evidence && wanted.bench.is_none() && wanted.scene.is_none();
+    #[cfg(windows)]
+    if play {
+        match dxr::run_if_selected(asked, reporter, false) {
+            Ok(Some(code)) => return code,
+            Ok(None) => {}
+            Err(failure) => return refused(reporter, &[failure]),
+        }
+    }
     let mut step = pengvin_core::diagnostics::StartupStep::Settings;
     let opened = if wanted.evidence {
         Session::measurement(asked)
@@ -1144,6 +1154,10 @@ pub(crate) fn prepare_shader_cache(
 ) -> Result<Passed, Vec<Failure>> {
     if let Some(card) = gpu {
         asked.flags.push(gpu_flag(card).map_err(|failure| vec![failure])?);
+    }
+    #[cfg(windows)]
+    if dxr::run_if_selected(&asked, reporter, true).map_err(|failure| vec![failure])?.is_some() {
+        return Ok(if child::stopped() { Passed::Interrupted } else { Passed::Done });
     }
     let session = Session::open(&asked, "LX AMD · shader preparation", session::Setup::Skip)?;
     let unit = format!("pengvin-shaders-{}", std::process::id());

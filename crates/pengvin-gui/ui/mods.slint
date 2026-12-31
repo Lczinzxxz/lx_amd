@@ -56,6 +56,7 @@ export struct BrowserMod {
     cxx: bool,
     has-source: bool,
     has-prebuilt: bool,
+    no-windows-package: bool,
     // English, with the prebuilt's source and size in place of {source} and {size}.
     prebuilt-info: string,
     prebuilt-source: string,
@@ -1057,7 +1058,7 @@ component BrowserDetail inherits Card {
                 activate => { Mods.browser-remove(root.item.id); }
             }
             if root.asking: Action { label: Locale.t("Cancel"); activate => { Mods.browser-removing = ""; } }
-            if !root.asking && (!root.item.refused || root.item.status != BrowserStatus.available): VerticalLayout { alignment: center;
+            if !root.asking && ((!root.item.refused && !root.item.no-windows-package) || root.item.status != BrowserStatus.available): VerticalLayout { alignment: center;
                 Pill {
                     label: root.item.status == BrowserStatus.installed ? Locale.t("Installed")
                         : root.item.status == BrowserStatus.update ? Locale.t("Update available")
@@ -1067,7 +1068,7 @@ component BrowserDetail inherits Card {
                         : PillVariant.accent;
                 }
             }
-            if !root.asking && root.item.status == BrowserStatus.available: Action {
+            if !root.asking && !root.item.no-windows-package && root.item.status == BrowserStatus.available: Action {
                 label: root.item.missing-deps-count > 0
                     ? (root.item.missing-deps-count == 1 ? Locale.t("Install (+1 dep)")
                         : Locale.fill(Locale.t("Install (+{count} deps)"), "count", root.item.missing-deps-count))
@@ -1079,11 +1080,11 @@ component BrowserDetail inherits Card {
                 label: Locale.t("Update"); icon: "download"; kind: ActionKind.primary; enabled: root.can-install;
                 activate => { Mods.browser-update(root.item.key); }
             }
-            if !root.asking && root.item.managed && root.item.status == BrowserStatus.installed: Action {
+            if !root.asking && !root.item.no-windows-package && root.item.managed && root.item.status == BrowserStatus.installed: Action {
                 label: Locale.t("Reinstall"); icon: "refresh"; enabled: root.can-install;
                 activate => { Mods.browser-install(root.item.key); }
             }
-            if !root.asking && root.item.has-prebuilt && root.item.has-source
+            if !root.asking && (root.item.has-prebuilt || root.item.no-windows-package) && root.item.has-source
                 && (root.item.managed || root.item.status == BrowserStatus.available): Action {
                 label: Locale.t("Build from source"); icon: "code"; enabled: root.can-install;
                 activate => { Mods.browser-install-source(root.item.key); }
@@ -1232,7 +1233,7 @@ component BrowserDetail inherits Card {
                     }
                 }
 
-                HorizontalLayout { spacing: Ink.space-3;
+                if root.item.has-prebuilt || root.item.has-source: HorizontalLayout { spacing: Ink.space-3;
                     VerticalLayout { alignment: center; Glyph { name: root.item.has-prebuilt ? "download" : "code"; colour: root.item.has-prebuilt ? Ink.ok : Ink.muted; } }
                     Caption {
                         text: root.item.has-prebuilt ? Locale.fill(Locale.fill(Locale.t(root.item.prebuilt-info), "source", root.item.prebuilt-source), "size", root.item.prebuilt-size)
@@ -1240,6 +1241,10 @@ component BrowserDetail inherits Card {
                             : Locale.t("Built locally from source (requires Rust).");
                         vertical-alignment: center; horizontal-stretch: 1;
                     }
+                }
+                if root.item.no-windows-package: BodyText {
+                    text: Locale.t("No prebuilt package for Windows.");
+                    color: Ink.warn-text;
                 }
 
                 if root.item.upstream != "": HorizontalLayout { alignment: start; spacing: Ink.space-3;
@@ -1330,7 +1335,7 @@ component SourcesPanel inherits Card {
 }
 
 export component ModsPage inherits Rectangle {
-    // The community catalogue: its mods are built for Linux.
+    // The community catalogue and any extra sources added by the player.
     in property <bool> catalog: true;
     in property <bool> ready;
     in property <bool> playing;

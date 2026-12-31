@@ -487,6 +487,8 @@ export global App {
     callback set-update-source(int, string, int, string);
     callback refresh();
     in property <[LxEngine]> lx-engines;
+    in property <int> lx-engine-mode;
+    callback select-lx-engine-mode(int);
     callback add-lx-engine();
     callback remove-lx-engine(int);
     callback open-lx-engine(int);
@@ -3793,6 +3795,18 @@ component PreviousBuilds inherits Card {
     }
 }
 
+component EngineChoice inherits Row {
+    in property <int> mode;
+    control-width: 160px;
+    Action {
+        label: Locale.t(App.lx-engine-mode == root.mode ? "Current" : "Select");
+        icon: App.lx-engine-mode == root.mode ? "check" : "";
+        kind: App.lx-engine-mode == root.mode ? ActionKind.primary : ActionKind.secondary;
+        enabled: App.free && App.lx-engine-mode != root.mode;
+        activate => { App.select-lx-engine-mode(root.mode); }
+    }
+}
+
 component EnginesPage inherits ScrollView {
     VerticalLayout {
         padding: Ink.space-5; spacing: Ink.space-4;
@@ -3800,15 +3814,19 @@ component EnginesPage inherits ScrollView {
             spacing: Ink.space-3;
             PageTitle { text: Locale.t("Game engines"); vertical-alignment: center; }
             Rectangle { horizontal-stretch: 1; }
+            Action { label: Locale.t("Play"); icon: "play"; kind: ActionKind.primary;
+                enabled: App.ready && App.free; activate => { App.play(); } }
             Action { label: Locale.t("Back"); icon: "arrow-left"; activate => { Nav.go(Page.home); } }
         }
         Card {
             VerticalLayout {
                 padding: Ink.space-4; spacing: Ink.space-3;
-                Row { title: "LX AMD · Vulkan"; help: Locale.t("Radeon RX 6000 or newer · GeForce RTX preview");
-                    Action { label: Locale.t("Play"); icon: "play"; enabled: App.ready && App.free;
-                        activate => { App.play(); } }
-                }
+                EngineChoice { mode: 0; title: Locale.t("Auto");
+                    help: Locale.t("Automatic · Radeon on Vulkan, GeForce RTX on DirectX 12"); }
+                EngineChoice { mode: 1; title: "Vulkan";
+                    help: Locale.t("Radeon RX 6000 or newer · GeForce RTX preview"); }
+                EngineChoice { mode: 2; title: "DirectX 12";
+                    help: Locale.t("DirectX 12 · Radeon and GeForce RTX with DLSS on RTX"); }
                 for engine[index] in App.lx-engines: Row {
                     title: Locale.t(engine.label); help: engine.available ? Locale.t(engine.help) : Locale.t("This launcher's file is missing.");
                     control-width: 190px;
@@ -5477,7 +5495,7 @@ export component AppWindow inherits FramedWindow {
                 sun: Motion.intro-from + (1 - Motion.intro-from) * root.part(root.sun-run); penguin: root.part(root.penguin-run); bands: root.part(root.bands-run); words: root.part(root.words-run);
                 actions: root.part(root.actions-run); card: root.part(root.card-run);
             } }
-            if App.page == Page.mods: PageIn { ModsPage { catalog: !App.windows;
+            if App.page == Page.mods: PageIn { ModsPage {
                 ready: App.ready; free: App.free && !App.switching-profile; playing: App.activity == Activity.playing;
                 setup => { Nav.go(Page.home); }
                 logs => { Nav.go(Page.logs); }

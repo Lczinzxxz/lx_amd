@@ -180,6 +180,7 @@ fn to_browser_mod(
     };
     let byline = byline([item.author.as_str(), version_label.as_str()]);
 
+    let prebuilt = item.host_prebuilt();
     BrowserMod {
         id: s(&item.id),
         name: s(&item.name),
@@ -196,14 +197,15 @@ fn to_browser_mod(
         missing_deps_count,
         cxx: item.cxx,
         has_source: item.has_source(),
-        has_prebuilt: item.prebuilt.is_some(),
-        prebuilt_info: s(match item.prebuilt.as_ref() {
+        has_prebuilt: prebuilt.is_some(),
+        no_windows_package: cfg!(windows) && prebuilt.is_none(),
+        prebuilt_info: s(match prebuilt {
             Some(p) if p.format_size().is_empty() => en("Third-party prebuilt ({source})  ·  SHA-256 verified"),
             Some(_) => en("Third-party prebuilt ({source})  ·  {size}  ·  SHA-256 verified"),
             None => "",
         }),
-        prebuilt_source: s(item.prebuilt.as_ref().map(|p| p.source_label()).unwrap_or_default()),
-        prebuilt_size: s(item.prebuilt.as_ref().map(|p| p.format_size()).unwrap_or_default()),
+        prebuilt_source: s(prebuilt.map(|p| p.source_label()).unwrap_or_default()),
+        prebuilt_size: s(prebuilt.map(|p| p.format_size()).unwrap_or_default()),
         status,
         origin: s(snapshot
             .origin_of(item)

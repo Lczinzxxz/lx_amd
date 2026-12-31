@@ -225,12 +225,16 @@ VH_API void scriptWait(DWORD ms) { if (g_api) g_api->script_wait(ms); }
 #include "natives_map.inc"
 // The game's natives are bound in the core by name (tag | atStringHash(name)); the menu asks by the game's own id.
 static uint64_t mapNative(uint64_t id) {
+#ifdef LX_MENU_PENGVIN
+    return id;  // PengVIn resolves the title's original IDs in its own registry.
+#else
     unsigned lo = 0, hi = kNativeMapCount;
     while (lo < hi) {
         unsigned mid = (lo + hi) / 2;
         if (kNativeMap[mid].raw < id) lo = mid + 1; else hi = mid;
     }
     return (lo < kNativeMapCount && kNativeMap[lo].raw == id) ? kNativeMap[lo].engine : id;
+#endif
 }
 VH_API void logLine(const char* utf8);
 VH_API void nativeInit(uint64_t id) {
@@ -266,7 +270,11 @@ VH_API void drawTextFont(const char* utf8, float x, float y, float size, uint32_
     if (!g_api || !utf8 || !*utf8) return;
     if (font < 0 || font > 2) font = 0;  // the overlay knows three faces; anything else is the regular one
     // VISE accepts a fraction of the viewport height. The older host accepts its own font scale.
+#ifdef LX_MENU_PENGVIN
+    constexpr bool viewportSize = true;
+#else
     static const bool viewportSize = GetModuleHandleW(L"vise_core.dll") != nullptr;
+#endif
     const float scale = viewportSize ? size : size * 1.33f / 0.06f;
     uint64_t c[7] = {shvi_p2u(utf8), shvi_f2u(x), shvi_f2u(y), shvi_f2u(scale), static_cast<uint64_t>(static_cast<int64_t>(font)), rgba, static_cast<uint64_t>(align)};
     callNative(hText(), c, 7);
@@ -280,33 +288,38 @@ VH_API void showNotification(const char* utf8) {
 VH_API BOOL spawnObject(uint64_t, Vector3, Object*) { return FALSE; }
 VH_API BOOL spawnVehicle(uint64_t, Vector3, float, Vehicle*) { return FALSE; }  // the menu spawns through the game itself
 VH_API BOOL spawnPed(uint64_t, Vector3, float, Ped*) { return FALSE; }
+static void* titleImageAt(uintptr_t address) {
+    MEMORY_BASIC_INFORMATION info{};
+    if (!VirtualQuery(reinterpret_cast<void*>(address), &info, sizeof(info)) || info.State != MEM_COMMIT ||
+        (info.Protect & (PAGE_NOACCESS | PAGE_GUARD)) || info.AllocationBase != reinterpret_cast<void*>(address) ||
+        info.RegionSize < 0x400) return nullptr;
+    const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(address);
+    if (dos->e_magic != IMAGE_DOS_SIGNATURE || dos->e_lfanew <= 0 ||
+        size_t(dos->e_lfanew) > info.RegionSize - sizeof(IMAGE_NT_HEADERS64)) return nullptr;
+    const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(address + dos->e_lfanew);
+    constexpr uint32_t titleStamp = 1794606036u;
+    if (nt->Signature != IMAGE_NT_SIGNATURE || nt->OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC ||
+        nt->FileHeader.TimeDateStamp != titleStamp || nt->OptionalHeader.SizeOfImage < 0x01000000u) return nullptr;
+    g_stamp = titleStamp;
+    return reinterpret_cast<void*>(address);
+}
+
 VH_API void* getGameBase() {
     static void* base = [] {
-        MEMORY_BASIC_INFORMATION mbi;
+        if (const auto module = GetModuleHandleW(L"game_scarlett_master.exe")) {
+            if (auto* title = titleImageAt(reinterpret_cast<uintptr_t>(module))) return title;
+        }
+        // The Vulkan loader usually maps the title at its preferred PE image base.
+        if (auto* title = titleImageAt(0x140000000ull)) return title;
+        MEMORY_BASIC_INFORMATION mbi{};
         uintptr_t lastAlloc = 0;
-        int seen = 0;
         for (uintptr_t a = 0x10000; a < 0x00007FFFFFFE0000ull;) {
             if (!VirtualQuery(reinterpret_cast<void*>(a), &mbi, sizeof mbi)) break;
             const uintptr_t ab = reinterpret_cast<uintptr_t>(mbi.AllocationBase);
             const bool readable = mbi.State == MEM_COMMIT && !(mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD));
             if (ab && ab != lastAlloc && readable && mbi.RegionSize >= 0x1000) {
                 lastAlloc = ab;
-                MEMORY_BASIC_INFORMATION hb;
-                if (VirtualQuery(reinterpret_cast<void*>(ab), &hb, sizeof hb) && hb.State == MEM_COMMIT && !(hb.Protect & (PAGE_NOACCESS | PAGE_GUARD)) && hb.RegionSize >= 0x400) {
-                    const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(ab);
-                    if (dos->e_magic == IMAGE_DOS_SIGNATURE && dos->e_lfanew > 0 && dos->e_lfanew < 0x300) {
-                        const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(ab + dos->e_lfanew);
-                        if (nt->Signature == IMAGE_NT_SIGNATURE && nt->OptionalHeader.SizeOfImage >= 0x01000000u) {
-                            char b[160];
-                            wsprintfA(b, "LX: imagem grande em %p stamp=%u tamanho=%08x", reinterpret_cast<void*>(ab), nt->FileHeader.TimeDateStamp, nt->OptionalHeader.SizeOfImage);
-                            if (seen++ < 8) logLine(b);
-                            if (nt->FileHeader.TimeDateStamp == 1794606036u) {
-                                g_stamp = nt->FileHeader.TimeDateStamp;
-                                return reinterpret_cast<void*>(ab);
-                            }
-                        }
-                    }
-                }
+                if (auto* title = titleImageAt(ab)) return title;
             }
             a = reinterpret_cast<uintptr_t>(mbi.BaseAddress) + mbi.RegionSize;
         }
@@ -364,8 +377,10 @@ extern "C" __declspec(dllexport) int shvi_plugin_load(const shvi_api* a) {
         rc = a->script_register(&shvi_module_anchor, runScript, reinterpret_cast<void*>(r.fn));
         if (rc != SHVI_OK) return rc;
     }
+#ifndef LX_MENU_PENGVIN
     g_padQuit = 0;
     g_padThread = CreateThread(nullptr, 0, padThread, nullptr, 0, nullptr);
+#endif
     return SHVI_OK;
 }
 extern "C" __declspec(dllexport) void shvi_plugin_unload(void) {

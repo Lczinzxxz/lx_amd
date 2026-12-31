@@ -214,11 +214,11 @@ pub(crate) fn paint_menu(shown: &Shown, out_w: u32, out_h: u32) -> Option<Surfac
     let hdr_top = cy + accent_h;
     let icon_sz = if compact { px(26.0) } else { px(32.0) };
     let icon_y = hdr_top + (header_h - icon_sz) / 2;
-    draw_pengvin_emblem(&mut canvas, &mut alpha, ix, icon_y, icon_sz, scale);
+    draw_lx_emblem(&mut canvas, &mut alpha, ix, icon_y, icon_sz, scale);
 
     let title_x = ix + icon_sz + px(12.0);
     let cap_text = match &shown.screen {
-        Screen::Main { .. } => if cfg!(windows) { "WINGVIN" } else { "PENGVIN" },
+        Screen::Main { .. } => "LX AMD",
         Screen::Submenu { parent, .. } => parent,
     };
     canvas.text(
@@ -1330,8 +1330,8 @@ fn dist_to_segment(p: (f32, f32), a: (f32, f32), b: (f32, f32)) -> f32 {
     (p.0 - (a.0 + vx * t)).hypot(p.1 - (a.1 + vy * t))
 }
 
-/// Renders the PengVIn geometric penguin and striped crimson sun emblem inside a rounded dark badge.
-fn draw_pengvin_emblem(
+/// Renders the launcher's red L mark inside the menu badge.
+fn draw_lx_emblem(
     canvas: &mut Canvas,
     alpha: &mut [u8],
     x: i32,
@@ -1350,78 +1350,27 @@ fn draw_pengvin_emblem(
         LINE,
     );
 
-    const BODY: &[(f32, f32)] = &[
-        (0.312, 0.875), (0.650, 0.875), (0.604, 0.809), (0.701, 0.750), (0.666, 0.678),
-        (0.667, 0.626), (0.660, 0.512), (0.653, 0.427), (0.633, 0.314), (0.592, 0.097),
-        (0.529, 0.025), (0.431, 0.040), (0.385, 0.112), (0.305, 0.147), (0.393, 0.183),
-        (0.397, 0.210), (0.319, 0.389), (0.319, 0.433), (0.282, 0.507), (0.259, 0.648),
-        (0.321, 0.592), (0.319, 0.701), (0.389, 0.803),
+    const MARK: &[(f32, f32)] = &[
+        (0.24, 0.25), (0.45, 0.15), (0.45, 0.67),
+        (0.81, 0.67), (0.71, 0.85), (0.24, 0.85),
     ];
-    const BELLY: &[(f32, f32)] = &[
-        (0.393, 0.275), (0.501, 0.311), (0.448, 0.455), (0.496, 0.686), (0.557, 0.590),
-        (0.595, 0.768), (0.469, 0.859), (0.342, 0.689), (0.342, 0.391),
-    ];
-    const CHEEK: &[(f32, f32)] = &[
-        (0.413, 0.195), (0.452, 0.125), (0.508, 0.106), (0.556, 0.167), (0.512, 0.282),
-    ];
-    const STRIPES: &[(f32, f32)] = &[
-        (0.460, 0.490),
-        (0.562, 0.598),
-        (0.664, 0.708),
-        (0.768, 0.818),
-    ];
-
-    let inset = (3.0 * scale).max(2.0);
-    let inner = (size as f32 - 2.0 * inset).max(4.0);
-    let ox = x as f32 + inset;
-    let oy = y as f32 + inset;
-    let sun_cx = 0.50;
-    let sun_cy = 0.635;
-    let sun_r = 0.47;
-
     for row in y..(y + size) {
         for col in x..(x + size) {
-            let mut acc = [0.0f32; 4];
+            let mut covered = 0;
             for sy in 0..4 {
-                let py = (row as f32 + (sy as f32 + 0.5) * 0.25 - oy) / inner;
+                let py = ((row - y) as f32 + (sy as f32 + 0.5) * 0.25) / size as f32;
                 for sx in 0..4 {
-                    let px = (col as f32 + (sx as f32 + 0.5) * 0.25 - ox) / inner;
-                    if !(-0.05..=1.05).contains(&px) || !(-0.05..=1.05).contains(&py) {
-                        continue;
-                    }
-                    let sample = if point_in_poly(px, py, BELLY) || point_in_poly(px, py, CHEEK) {
-                        Some(ON_ACCENT)
-                    } else if point_in_poly(px, py, BODY) {
-                        Some(PAGE)
-                    } else if py <= 0.875
-                        && (px - sun_cx).hypot(py - sun_cy) <= sun_r
-                        && !STRIPES.iter().any(|&(a, b)| py >= a && py <= b)
-                    {
-                        Some(ACCENT)
-                    } else {
-                        None
-                    };
-                    if let Some(c) = sample {
-                        acc[0] += c.0 as f32;
-                        acc[1] += c.1 as f32;
-                        acc[2] += c.2 as f32;
-                        acc[3] += 1.0;
-                    }
+                    let px = ((col - x) as f32 + (sx as f32 + 0.5) * 0.25) / size as f32;
+                    covered += i32::from(point_in_poly(px, py, MARK));
                 }
             }
-            if acc[3] > 0.0 {
-                let cov = acc[3] / 16.0;
-                let c = Colour(
-                    (acc[0] / acc[3]).round() as u8,
-                    (acc[1] / acc[3]).round() as u8,
-                    (acc[2] / acc[3]).round() as u8,
-                    255,
-                );
-                paint_over(canvas, alpha, col, row, c, cov);
+            if covered != 0 {
+                paint_over(canvas, alpha, col, row, ACCENT, covered as f32 / 16.0);
             }
         }
     }
 }
+
 
 fn point_in_poly(px: f32, py: f32, poly: &[(f32, f32)]) -> bool {
     let mut inside = false;

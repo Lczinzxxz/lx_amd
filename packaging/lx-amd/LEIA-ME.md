@@ -1,11 +1,11 @@
 # LX AMD 2.1
 
-Abra o instalador para preparar o launcher e selecionar a sua instalação do jogo. O pacote inclui o launcher e os componentes gráficos. A instalação do jogo é fornecida pelo jogador.
+Abra o instalador para preparar o launcher e selecionar a sua instalação do jogo. O pacote inclui o launcher, o motor Vulkan e os componentes gráficos. No primeiro acesso, abra **Componentes Gráficos → Motores do jogo → Instalar todos os motores** para baixar LX DXR e LX Direto. A instalação do jogo é fornecida pelo jogador.
 
 ## Jogar e atualizar
 
 - **Jogar** usa o perfil selecionado. **Preparar shaders** prepara o cache Vulkan do mesmo perfil, com andamento e cancelamento.
-- **Configurações → Importar e exportar** contém a importação de saves e os botões para abrir os dados e o cache. Leve a pasta inteira quando mover o portátil.
+- **Configurações → Importar e exportar** contém a importação de saves e os botões para abrir os dados e o cache. Leve a pasta inteira, incluindo `motores`, quando mover o portátil. O seletor localiza os motores instalados junto do EXE. Se o jogo estiver em outro caminho no novo PC, selecione a pasta dele.
 - **Configurações → Atualizações → Baixar atualização** abre os lançamentos do LX AMD. Execute o EXE da versão nova com o jogo e o launcher fechados.
 - Os dados do LX DXR 2.0.3 continuam no local do portátil antigo. Importe os saves compatíveis com a opção do launcher ao mudar de motor.
 - **LX Nitidez FSR** usa FSR 4 em Quality, Series S e limite de 60 FPS. **LX Fluidez** usa Balanced. **LX Resposta Rápida** ativa Frame Warp e Anti-Lag com teclado e mouse. **LX Ray Regeneration** é opcional e depende da GPU e do driver.

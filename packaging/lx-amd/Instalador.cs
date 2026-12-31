@@ -15,11 +15,12 @@ internal static class Instalador
 {
     private const string Launcher = "LX AMD.exe";
     private const string Marker = "lx-amd.version";
+    private const string PayloadMarker = "lx-amd.payload.sha256";
     private const string RegistryPath = @"Software\LX AMD\Wing";
     private const string TransactionName = ".lx-amd-em-andamento";
     private static readonly string[] RuntimeFiles = {
         Launcher, "msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll", "SDL3.dll",
-        "LICENSE.txt", "CREDITS.txt", "KEYBINDS.txt", "LEIA-ME.md", "config.toml", "gui.json"
+        "LICENSE.txt", "CREDITS.txt", "KEYBINDS.txt", "LEIA-ME.md", "config.toml", "gui.json", PayloadMarker
     };
     private static readonly string[] GraphicsComponents = { "fsr4", "mesa-inst", "rr", "xefg", "xess" };
 
@@ -160,7 +161,11 @@ internal static class Instalador
             {
                 if (current > new Version(Package.Version))
                     throw new IOException("A pasta já tem uma edição mais recente do LX AMD.");
-                if (current == new Version(Package.Version) && File.Exists(Path.Combine(folder, Launcher)))
+                var payload = Path.Combine(folder, PayloadMarker);
+                RefuseLink(payload);
+                if (current == new Version(Package.Version) && File.Exists(Path.Combine(folder, Launcher))
+                    && File.Exists(payload) && File.ReadAllText(payload).Trim()
+                        .Equals(Package.PayloadSha256, StringComparison.OrdinalIgnoreCase))
                 {
                     ReserveMenuHotkey(folder);
                     return;
@@ -184,6 +189,7 @@ internal static class Instalador
             {
                 Extract(next);
                 File.WriteAllText(Path.Combine(next, Marker), Package.Version);
+                File.WriteAllText(Path.Combine(next, PayloadMarker), Package.PayloadSha256);
                 var items = RuntimeFiles.Concat(new[] { "built-in" })
                     .Concat(GraphicsComponents.Select(component => "deps/" + component))
                     .Where(item => Exists(Path.Combine(next, item)))

@@ -9,7 +9,7 @@ use std::time::Duration;
 
 const API: &str = "https://api.github.com/repos/Lczinzxxz/lx_amd/releases?per_page=25";
 const DOWNLOADS: &str = "https://github.com/Lczinzxxz/lx_amd/releases/download";
-const MARK: &str = "<!-- lx-amd-wing-update-v1";
+const MARK: &str = "<!-- lx-amd-update-v1";
 const MAX_METADATA: u64 = 4 << 20;
 const MAX_INSTALLER: u64 = 1 << 30;
 const KEY: &[u8] = include_bytes!("../lx-public-key.der");
@@ -58,7 +58,7 @@ fn version(text: &str) -> Option<[u32; 3]> {
 }
 
 fn release_version(tag: &str) -> Option<([u32; 3], u32, &str)> {
-    let (name, revision) = tag.split_once("-wing.")?;
+    let (name, revision) = tag.split_once("-vulkan.")?;
     let edition: u32 = revision.parse().ok()?;
     if edition == 0 || revision != edition.to_string() {
         return None;
@@ -93,7 +93,7 @@ fn verified_release(candidate: RepositoryRelease) -> Option<(([u32; 3], u32), Re
         return None;
     }
 
-    let name = format!("LX-AMD-{number}-Wing-Setup.exe");
+    let name = format!("LX-AMD-{number}-Setup.exe");
     let url = format!("{DOWNLOADS}/{}/{name}", candidate.tag_name);
     if !candidate.assets.iter().any(|asset| {
         asset.name == name
@@ -104,7 +104,7 @@ fn verified_release(candidate: RepositoryRelease) -> Option<(([u32; 3], u32), Re
         return None;
     }
     let manifest = format!(
-        "lx-amd-wing-update 1\n{}\n{name}\n{}\n{}\n",
+        "lx-amd-update 1\n{}\n{name}\n{}\n{}\n",
         candidate.tag_name, signed.size, signed.sha256,
     );
     let signature = signature_bytes(&signed.signature)?;
@@ -220,18 +220,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn wing_tag_version_is_numeric_and_exact() {
+    fn vulkan_tag_version_is_numeric_and_exact() {
         assert_eq!(
-            release_version("2.10.1-wing.2"),
+            release_version("2.10.1-vulkan.2"),
             Some(([2, 10, 1], 2, "2.10.1"))
         );
         for tag in [
             "0.1.22",
             "2.0.3.50",
-            "2.1.1-wing.0",
-            "2.1.1-wing.01",
-            "02.1.1-wing.1",
-            "2.1.1-wing.1/other",
+            "2.1.1-vulkan.0",
+            "2.1.1-vulkan.01",
+            "02.1.1-vulkan.1",
+            "2.1.1-vulkan.1/other",
         ] {
             assert!(release_version(tag).is_none(), "{tag}");
         }
@@ -242,7 +242,7 @@ mod tests {
         let releases = serde_json::json!([
             {"tag_name":"0.1.22","draft":false,"body":"WingVIn","assets":[]},
             {"tag_name":"2.0.3.50","draft":false,"body":"LX DXR","assets":[]},
-            {"tag_name":"9.2.1-wing.1","draft":false,"body":"Unsigned","assets":[]}
+            {"tag_name":"9.2.1-vulkan.1","draft":false,"body":"Unsigned","assets":[]}
         ]);
         assert_eq!(
             select_release([2, 1, 1], &serde_json::to_vec(&releases).unwrap()).unwrap(),

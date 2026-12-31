@@ -1,0 +1,77 @@
+diff --git a/drivers/gpu/drm/nouveau/nouveau_exec.c b/drivers/gpu/drm/nouveau/nouveau_exec.c
+index 5d6dd99..f86ab01 100644
+--- a/drivers/gpu/drm/nouveau/nouveau_exec.c
++++ b/drivers/gpu/drm/nouveau/nouveau_exec.c
+@@ -112,6 +112,9 @@ nouveau_exec_job_submit(struct nouveau_job *job,
+ 	nouveau_uvmm_unlock(uvmm);
+ 
+ 	ret = drm_gpuvm_exec_validate(vme);
++	if (!ret && uvmm->resized && !dma_fence_is_signaled(uvmm->resized))
++		ret = drm_sched_job_add_dependency(&job->base,
++						   dma_fence_get(uvmm->resized));
+ 	if (!ret && uvmm->placements)
+ 		ret = nouveau_job_add_resv(job, drm_gpuvm_resv(&uvmm->base),
+ 					   DMA_RESV_USAGE_KERNEL);
+diff --git a/drivers/gpu/drm/nouveau/nouveau_uvmm.c b/drivers/gpu/drm/nouveau/nouveau_uvmm.c
+index cc93c80..765f05c 100644
+--- a/drivers/gpu/drm/nouveau/nouveau_uvmm.c
++++ b/drivers/gpu/drm/nouveau/nouveau_uvmm.c
+@@ -1707,10 +1707,7 @@ nouveau_uvmm_bind_job_submit(struct nouveau_job *job,
+ 		}
+ 	}
+ 
+-	if (resizes) {
+-		job->resv_usage = DMA_RESV_USAGE_KERNEL;
+-		uvmm->placements = true;
+-	}
++	bind_job->resizes = resizes;
+ 
+ 	/* Link and unlink GPUVAs while holding the dma_resv lock.
+ 	 *
+@@ -1792,6 +1789,17 @@ static void
+ nouveau_uvmm_bind_job_armed_submit(struct nouveau_job *job,
+ 				   struct drm_gpuvm_exec *vme)
+ {
++	struct nouveau_uvmm *uvmm = nouveau_cli_uvmm(job->cli);
++
++	/* Newer jobs wait for this one. As a kernel fence it would also stop
++	 * every page fault of the VM's memory until the card is idle, and TTM
++	 * waits for it with the lock held that the next job needs.
++	 */
++	if (to_uvmm_bind_job(job)->resizes) {
++		dma_fence_put(uvmm->resized);
++		uvmm->resized = dma_fence_get(job->done_fence);
++	}
++
+ 	drm_gpuvm_exec_resv_add_fence(vme, job->done_fence,
+ 				      job->resv_usage, DMA_RESV_USAGE_BOOKKEEP);
+ 	drm_gpuvm_exec_unlock(vme);
+@@ -2489,6 +2497,7 @@ nouveau_uvmm_fini(struct nouveau_uvmm *uvmm)
+ 	if (uvmm->zero_end)
+ 		nvif_vmm_raw_sparse(&uvmm->vmm.vmm, 0, uvmm->zero_end, false);
+ 	nouveau_uvmm_unlock(uvmm);
++	dma_fence_put(uvmm->resized);
+ 
+ 	mutex_lock(&cli->mutex);
+ 	nouveau_vmm_fini(&uvmm->vmm);
+diff --git a/drivers/gpu/drm/nouveau/nouveau_uvmm.h b/drivers/gpu/drm/nouveau/nouveau_uvmm.h
+index 0382fa5..73b0d6d 100644
+--- a/drivers/gpu/drm/nouveau/nouveau_uvmm.h
++++ b/drivers/gpu/drm/nouveau/nouveau_uvmm.h
+@@ -17,6 +17,8 @@ struct nouveau_uvmm {
+ 	unsigned long home_at;
+ 	unsigned int home_late;
+ 	bool placements;
++	/* the last bind that changed page sizes, under the lock of the VM's resv */
++	struct dma_fence *resized;
+ 	bool ram_in_l2;
+ 	bool wants_ram_in_l2;
+ 	bool late_unmaps;
+@@ -54,6 +56,7 @@ struct nouveau_uvma {
+ 
+ struct nouveau_uvmm_bind_job {
+ 	struct nouveau_job base;
++	bool resizes;
+ 
+ 	struct kref kref;
+ 	struct completion complete;

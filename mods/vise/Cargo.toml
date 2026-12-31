@@ -1,0 +1,30 @@
+[package]
+name = "vise"
+description = "VISE (VI Script Extender) ported to PengVIn native Mod ABI v1"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "GPL-3.0-or-later AND MIT"
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+# The same pure-Rust Opus decoder PengVIn uses (decodes .opus for vise.audio.*).
+kodecs-opus.workspace = true
+# Picture override decoding (the formats WIC decodes for upstream).
+image.workspace = true
+pengvin-mod.workspace = true
+serde_json.workspace = true
+vise-bridge = { path = "../vise-bridge" }
+
+[dev-dependencies]
+# Writes multi-page TIFF test pictures; the version image uses.
+tiff = "0.11.3"
+
+[build-dependencies]
+cc = { version = "1.11.3", features = ["parallel"] }
+
+[lints]
+workspace = true

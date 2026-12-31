@@ -1,0 +1,8 @@
+# fixture base table: item base evidence kind
+00000001	jacket_leather	mesh	solid
+00000003	jacket_leather	mesh	
+00000006	tee_striped	split	pattern
+00000008	bob_mesh	mesh	
+00000009	bob_mesh	mesh	
+0000000c	cargo	name	pattern
+0000000d	slacks	newword	solid

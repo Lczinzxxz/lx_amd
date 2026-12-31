@@ -1,0 +1,501 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/*",
+    "apps/*",
+    "mods/cheat-menu",
+    "mods/lobo-claus",
+    "mods/radio-volume",
+    "mods/spotify-radio",
+    "mods/sdk",
+    "mods/villain-wear",
+    "mods/villain-wear/cac-menu/*",
+    "mods/vise",
+    "mods/vise-bridge",
+    "mods/wasted-extender",
+]
+# Fixtures are standalone crates built on demand by integration tests;
+# the example mods stay standalone to demonstrate out-of-tree native mod builds.
+exclude = ["tests/fixtures", "mods/example-mod", "mods/phone-app"]
+
+[workspace.package]
+version = "0.3.3"
+edition = "2024"
+rust-version = "1.100"
+license = "GPL-3.0-or-later"
+publish = false
+
+[workspace.dependencies]
+iced-x86 = { version = "1.22.0", default-features = false, features = ["std", "decoder", "instr_info", "fast_fmt"] }
+# Internal crates
+pengvin-link = { path = "crates/pengvin-link", default-features = false }
+pengvin-experiments = { path = "crates/pengvin-experiments" }
+pengvin-canvas = { path = "crates/pengvin-canvas" }
+pengvin-core = { path = "crates/pengvin-core" }
+pengvin-pe = { path = "crates/pengvin-pe" }
+pengvin-loader = { path = "crates/pengvin-loader" }
+pengvin-runtime = { path = "crates/pengvin-runtime" }
+pengvin-mod = { path = "crates/pengvin-mod" }
+pengvin-hle = { path = "crates/pengvin-hle" }
+pengvin-gpu = { path = "crates/pengvin-gpu" }
+pengvin-vk = { path = "crates/pengvin-vk" }
+pengvin-shader-abi = { path = "crates/pengvin-shader-abi" }
+pengvin-shader = { path = "crates/pengvin-shader" }
+pengvin-formats = { path = "crates/pengvin-formats" }
+pengvin-game = { path = "crates/pengvin-game" }
+pengvin-title-jobs = { path = "crates/pengvin-title-jobs" }
+pengvin-win32 = { path = "crates/pengvin-win32" }
+pengvin-linux = { path = "crates/pengvin-linux" }
+rico = { path = "crates/rico" }
+pengvin-probe = { path = "crates/pengvin-probe" }
+pengvin-profile = { path = "crates/pengvin-profile", default-features = false }
+pengvin-gui = { path = "crates/pengvin-gui", default-features = false }
+
+# External crates
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "gif", "webp", "tiff"] }
+# Pure-Rust font outlines for the DirectWrite slice's text rasterization
+# (pengvin-win32); already transitive via the GUI stack.
+ab_glyph = "0.2"
+bytemuck = { version = "1.25", features = ["derive"] }
+anyhow = "1.0.104"
+thiserror = "2.0.21"
+clap = { version = "4.6.9", features = ["derive"] }
+tracing = { version = "0.1.44", features = ["release_max_level_info"] }
+tracing-subscriber = "0.3.23"
+serde = { version = "1.0.229", features = ["derive"] }
+toml = "1.2.2"
+# config.toml is the player's file: an edit keeps its comments and order.
+toml_edit = "0.25.21"
+serde_json = "1.0.154"
+object = { version = "0.41.0", default-features = false, features = ["read_core", "pe", "coff", "archive", "std"] }
+blake3 = "1.8.7"
+memchr = "2.8.3"
+smallvec = "1.16.6"
+# SIMD-accelerated pure-Rust zlib/deflate (Zlib license, runtime AVX2/SSE4.2 dispatch).
+zlib-rs = { version = "0.6.8", default-features = false, features = ["std"] }
+# libdeflate (C, MIT; Rust bindings Apache-2.0), pinned: whole-buffer inflate for
+# DirectStorage's zlib streams. Its build script only compiles libdeflate's C
+# files with cc (no network, no processes).
+libdeflater = "=1.26.1"
+flate2 = { version = "1.1.11", default-features = false, features = ["zlib-rs"] }
+# BC1, BC2, BC3 and BC7 blocks to pixels (MIT), no dependencies.
+bcdec_rs = "0.2.1"
+# BCPack, AVX2 with a scalar fallback (MIT OR Apache-2.0). Its output must stay the decoder's own.
+fast-bcpack = "=0.2.0"
+# The splash logo; text and raster images off, it is paths only.
+resvg = { version = "0.49", default-features = false }
+walkdir = "2.5.1"
+# Native Linux memory, threads and files (pengvin-win32, the no-wine track).
+libc = "0.2.191"
+# Reading .eh_frame to walk our own frames in a stack dump (#1196 `N25a`): read only.
+gimli = { version = "0.34.0", default-features = false, features = ["read"] }
+# Rust symbol names in a recording's stacks (MIT OR Apache-2.0, no dependencies).
+rustc-demangle = "0.1.28"
+tempfile = "3.27.0"
+sha1 = "0.10.7"
+sha2 = "0.10.9"
+ed25519-dalek = { version = "3.0.0", default-features = false }
+kodecs-opus = "0.2.0"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+# Upstream warns on unsafe blocks without a SAFETY comment; eleven blocks in
+# this fork's newer GPU code still lack one.
+undocumented_unsafe_blocks = "allow"
+mem_forget = "warn"
+lossy_float_literal = "warn"
+unchecked_time_subtraction = "warn"
+map_err_ignore = "warn"
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+let_underscore_future = "warn"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+# Dependencies (hashing, parsing) are hot paths when chewing through
+# gigabytes of game data; keep them fast even in debug builds.
+opt-level = 2
+debug = false
+
+[profile.dev.package.i-slint-compiler]
+opt-level = 0
+
+[profile.dev.package.pengvin-gui]
+debug = false
+
+# Default to full optimization (opt-level = 3) with line tables for workspace
+# crates so new dependencies and every hot engine path stay fully optimized
+# without needing to be allowlisted. Drop DWARF from external crates, keep
+# build scripts/proc-macros unoptimized, and explicitly lower opt-level only
+# for cold UI, launcher, networking, CLI, and serialization crates.
+[profile.release]
+debug = "line-tables-only"
+
+[profile.release.package."*"]
+debug = 0
+
+[profile.release.build-override]
+opt-level = 0
+debug = 0
+
+# Cold launcher and P2P workspace crates. `pengvin-gui` keeps `opt-level = "s"`
+# so `--release` builds the compiled Slint UI (matching `main`). All engine,
+# runtime, HUD, input, shader, title-job, installer, and stream-pager crates
+# (including `pengvin`) stay at opt-level = 3 via the release default.
+[profile.release.package.pengvin-experiments]
+opt-level = 0
+debug = 0
+codegen-units = 64
+[profile.release.package.pengvin-gui]
+opt-level = "s"
+debug = false
+codegen-units = 64
+[profile.release.package.pengvin-link]
+opt-level = 0
+debug = 0
+
+# Keep single-CGU cross-function optimization on small hot external crates
+# (matching `main`) while letting large cold external crates parallelize.
+[profile.release.package.arc-swap]
+codegen-units = 1
+[profile.release.package.bcdec_rs]
+codegen-units = 1
+[profile.release.package.blake3]
+codegen-units = 1
+[profile.release.package.bumpalo]
+codegen-units = 1
+[profile.release.package.bytemuck]
+codegen-units = 1
+[profile.release.package.fast-bcpack]
+codegen-units = 1
+[profile.release.package.flate2]
+codegen-units = 1
+[profile.release.package.hashbrown]
+codegen-units = 1
+[profile.release.package.kodecs-opus]
+codegen-units = 1
+[profile.release.package.libdeflater]
+codegen-units = 1
+[profile.release.package.memchr]
+codegen-units = 1
+[profile.release.package.rusqlite]
+codegen-units = 1
+[profile.release.package.smallvec]
+codegen-units = 1
+[profile.release.package.zlib-rs]
+codegen-units = 1
+[profile.release.package.zstd]
+codegen-units = 1
+[profile.release.package.zstd-safe]
+codegen-units = 1
+
+# Match upstream's opt-level = 1 for SQLite C sources while rusqlite and zstd*
+# remain at opt-level = 3 via the release default.
+[profile.release.package.libsqlite3-sys]
+opt-level = 1
+
+# Cold launcher GUI rendering/text/image crates stay snappy at opt-level = 1.
+[profile.release.package.fdeflate]
+opt-level = 1
+[profile.release.package.femtovg]
+opt-level = 1
+[profile.release.package.harfrust]
+opt-level = 1
+[profile.release.package.i-slint-core]
+opt-level = 1
+[profile.release.package.i-slint-renderer-femtovg]
+opt-level = 1
+[profile.release.package.i-slint-renderer-software]
+opt-level = 1
+[profile.release.package.image]
+opt-level = 1
+[profile.release.package.image-webp]
+opt-level = 1
+[profile.release.package.kurbo]
+opt-level = 1
+[profile.release.package.miniz_oxide]
+opt-level = 1
+[profile.release.package.parley]
+opt-level = 1
+[profile.release.package.parley_engine]
+opt-level = 1
+[profile.release.package.png]
+opt-level = 1
+[profile.release.package.skrifa]
+opt-level = 1
+[profile.release.package.swash]
+opt-level = 1
+[profile.release.package.tiny-skia]
+opt-level = 1
+[profile.release.package.tiny-skia-path]
+opt-level = 1
+[profile.release.package.zune-jpeg]
+opt-level = 1
+
+# Cold launcher, Slint compiler/interpreter, P2P/HTTP/TLS networking, desktop
+# protocol, CLI, config, and boot-only crates compile at opt-level = 0.
+[profile.release.package.clap_builder]
+opt-level = 0
+[profile.release.package.h2]
+opt-level = 0
+[profile.release.package.hyper]
+opt-level = 0
+[profile.release.package.i-slint-backend-winit]
+opt-level = 0
+[profile.release.package.i-slint-compiler]
+opt-level = 0
+codegen-units = 64
+[profile.release.package.icu_decimal]
+opt-level = 0
+[profile.release.package.icu_locale_core]
+opt-level = 0
+[profile.release.package.icu_normalizer]
+opt-level = 0
+[profile.release.package.icu_properties]
+opt-level = 0
+[profile.release.package.icu_provider]
+opt-level = 0
+[profile.release.package.idna]
+opt-level = 0
+[profile.release.package.igd-next]
+opt-level = 0
+[profile.release.package.iroh]
+opt-level = 0
+codegen-units = 64
+[profile.release.package.iroh-relay]
+opt-level = 0
+[profile.release.package.moxcms]
+opt-level = 0
+[profile.release.package.n0-dns-resolver]
+opt-level = 0
+[profile.release.package.netdev]
+opt-level = 0
+[profile.release.package.netlink-packet-route]
+opt-level = 0
+[profile.release.package.netwatch]
+opt-level = 0
+[profile.release.package.noq]
+opt-level = 0
+[profile.release.package.noq-proto]
+opt-level = 0
+[profile.release.package.portmapper]
+opt-level = 0
+[profile.release.package.pulldown-cmark]
+opt-level = 0
+[profile.release.package.pxfm]
+opt-level = 0
+[profile.release.package.read-fonts]
+opt-level = 0
+[profile.release.package.reqwest]
+opt-level = 0
+[profile.release.package.rustls]
+opt-level = 0
+[profile.release.package.schemars]
+opt-level = 0
+[profile.release.package.serde_json]
+opt-level = 0
+[profile.release.package.simple-dns]
+opt-level = 0
+[profile.release.package.slint-interpreter]
+opt-level = 0
+codegen-units = 64
+[profile.release.package.smithay-client-toolkit]
+opt-level = 0
+[profile.release.package.syn]
+opt-level = 0
+[profile.release.package.tokio]
+opt-level = 0
+[profile.release.package.toml]
+opt-level = 0
+[profile.release.package.toml_edit]
+opt-level = 0
+[profile.release.package.url]
+opt-level = 0
+[profile.release.package.wayland-protocols]
+opt-level = 0
+[profile.release.package.wayland-protocols-plasma]
+opt-level = 0
+[profile.release.package.winit]
+opt-level = 0
+[profile.release.package.winnow]
+opt-level = 0
+[profile.release.package.x11-dl]
+opt-level = 0
+[profile.release.package.x11rb-protocol]
+opt-level = 0
+[profile.release.package.zbus]
+opt-level = 0
+[profile.release.package.zvariant]
+opt-level = 0
+
+# Daily developer build (`cargo build --profile quick -p pengvin`): disables
+# bitcode embedding and DWARF, uses more CGUs, and lowers non-hot engine
+# crates so clean and incremental builds stay fast while the title stays playable.
+[profile.quick]
+inherits = "release"
+debug = 0
+lto = "off"
+incremental = true
+codegen-units = 64
+
+[profile.quick.build-override]
+opt-level = 0
+debug = 0
+codegen-units = 64
+
+[profile.quick.package."*"]
+opt-level = 0
+debug = 0
+codegen-units = 64
+
+[profile.quick.package.arc-swap]
+opt-level = 3
+[profile.quick.package.bcdec_rs]
+opt-level = 3
+[profile.quick.package.blake3]
+opt-level = 3
+[profile.quick.package.bumpalo]
+opt-level = 3
+[profile.quick.package.bytemuck]
+opt-level = 3
+[profile.quick.package.fast-bcpack]
+opt-level = 3
+[profile.quick.package.flate2]
+opt-level = 3
+[profile.quick.package.hashbrown]
+opt-level = 3
+[profile.quick.package.iced-x86]
+opt-level = 1
+[profile.quick.package.kodecs-opus]
+opt-level = 1
+[profile.quick.package.libdeflate-sys]
+opt-level = 3
+[profile.quick.package.libdeflater]
+opt-level = 3
+[profile.quick.package.libsqlite3-sys]
+opt-level = 1
+[profile.quick.package.memchr]
+opt-level = 3
+[profile.quick.package.rusqlite]
+opt-level = 3
+[profile.quick.package.sha2]
+opt-level = 3
+[profile.quick.package.smallvec]
+opt-level = 3
+[profile.quick.package.zlib-rs]
+opt-level = 3
+[profile.quick.package.zstd]
+opt-level = 3
+[profile.quick.package.zstd-safe]
+opt-level = 3
+[profile.quick.package.fdeflate]
+opt-level = 0
+[profile.quick.package.femtovg]
+opt-level = 0
+[profile.quick.package.harfrust]
+opt-level = 0
+[profile.quick.package.i-slint-core]
+opt-level = 0
+[profile.quick.package.i-slint-renderer-femtovg]
+opt-level = 0
+[profile.quick.package.i-slint-renderer-software]
+opt-level = 0
+[profile.quick.package.image]
+opt-level = 0
+[profile.quick.package.image-webp]
+opt-level = 0
+[profile.quick.package.kurbo]
+opt-level = 0
+[profile.quick.package.miniz_oxide]
+opt-level = 0
+[profile.quick.package.parley]
+opt-level = 0
+[profile.quick.package.parley_engine]
+opt-level = 0
+[profile.quick.package.png]
+opt-level = 0
+[profile.quick.package.skrifa]
+opt-level = 0
+[profile.quick.package.swash]
+opt-level = 0
+[profile.quick.package.tiny-skia]
+opt-level = 0
+[profile.quick.package.tiny-skia-path]
+opt-level = 0
+[profile.quick.package.zune-jpeg]
+opt-level = 0
+[profile.quick.package.zstd-sys]
+opt-level = 2
+
+[profile.quick.package.pengvin]
+opt-level = 1
+codegen-units = 128
+[profile.quick.package.pengvin-canvas]
+opt-level = 1
+[profile.quick.package.pengvin-core]
+opt-level = 0
+[profile.quick.package.pengvin-formats]
+opt-level = 2
+[profile.quick.package.pengvin-game]
+opt-level = 1
+[profile.quick.package.pengvin-gpu]
+opt-level = 1
+[profile.quick.package.pengvin-gui]
+opt-level = 1
+debug = false
+codegen-units = 64
+[profile.quick.package.pengvin-hle]
+opt-level = 1
+[profile.quick.package.pengvin-linux]
+opt-level = 1
+[profile.quick.package.pengvin-loader]
+opt-level = 0
+[profile.quick.package.pengvin-pe]
+opt-level = 0
+[profile.quick.package.pengvin-profile]
+opt-level = 0
+[profile.quick.package.pengvin-runtime]
+opt-level = 1
+[profile.quick.package.pengvin-shader]
+opt-level = 1
+codegen-units = 64
+[profile.quick.package.pengvin-title-jobs]
+opt-level = 2
+[profile.quick.package.pengvin-vk]
+opt-level = 1
+[profile.quick.package.pengvin-win32]
+opt-level = 1
+[profile.quick.package.rico]
+opt-level = 1
+
+[profile.priority]
+inherits = "release"
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
+
+[profile.priority.build-override]
+opt-level = 0
+debug = "line-tables-only"
+strip = "symbols"
+
+[profile.priority.package."*"]
+debug = "line-tables-only"
+codegen-units = 1
+
+# The profiling build: release code generation plus the probes
+# (`cargo profiling run --profiling`), in its own folder.
+[profile.profiling]
+inherits = "release"
+
+[profile.profiling.package."*"]
+debug = "line-tables-only"

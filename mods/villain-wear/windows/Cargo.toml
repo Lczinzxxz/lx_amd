@@ -1,0 +1,55 @@
+[package]
+name = "villain-wear-windows"
+version = "0.2.5-hotfix"
+edition = "2024"
+description = "Villain Wear for Windows: the native DLL. Shares the menu crates (../cac-menu) and the platform-free modules (../src) with the PengVIn build; only the Windows integration lives in src/ here."
+authors = ["Villain <https://github.com/Villain-GH>"]
+license = "GPL-3.0-or-later"
+publish = false
+
+[lib]
+name = "cac_menu"
+crate-type = ["cdylib"]
+
+[dependencies]
+cac-core = { path = "../cac-menu/core" }
+cac-render = { path = "../cac-menu/render" }
+cac-ui = { path = "../cac-menu/ui" }
+cac-input-pure = { path = "../cac-menu/input-pure" }
+cac-dxgi-pure = { path = "../cac-menu/dxgi-pure" }
+cac-body-pure = { path = "../cac-menu/body-pure" }
+cac-garment = { path = "../cac-menu/garment" }
+# card capture pictures (BC1 + deflate), testkit only; in the offline registry
+miniz_oxide = { version = "=0.8.9", optional = true }
+windows-sys = { version = "=0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_DataExchange",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_Kernel",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_ProcessStatus",
+    "Win32_System_SystemInformation",
+    "Win32_System_SystemServices",
+    "Win32_System_Threading",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_Graphics_Gdi",
+] }
+
+[features]
+# Debug and capture tooling (the PengVIn build's testkit); a player build has none of it.
+testkit = ["cac-ui/testkit", "dep:miniz_oxide"]
+
+# Its own workspace: it builds for x86_64-pc-windows-msvc with lld-link, apart from the PengVIn workspace.
+[workspace]
+
+[profile.release]
+debug = true
+lto = "fat"
+codegen-units = 1
+# panic = "unwind" (the default) on purpose: a panic in a parser or in the engine is caught at the
+# worker and at the frame hook and switches the creator off; it must not take the game down.

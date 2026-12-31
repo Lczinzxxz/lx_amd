@@ -1,0 +1,35 @@
+#version 450
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+#extension GL_EXT_samplerless_texture_functions : require
+#extension GL_GOOGLE_include_directive : require
+#include "../../../../apps/pengvin/src/setup/rr/glare.glsl"
+#define MORE_CONSTANTS Exposure exposure;
+#include "../../../../apps/pengvin/src/setup/rr/geometry.glsl"
+#include "../../../../apps/pengvin/src/setup/rr/light.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(binding = 0, r32ui) readonly uniform uimage2D reflection;
+// What `raw.comp` found of the glass: which way it faces, and its own depth, not that of what is behind it.
+layout(binding = 1) uniform utexture2D guide;
+layout(binding = 2) uniform utexture2D rays;
+layout(binding = 3, rgba16f) writeonly uniform image2D shown;
+
+const uint UNTRACED = 1u << 29, NONE = 0xffffffffu;
+
+// The reflections as `window.comp` reads them: without the exposure, and with how far away the glass is, or 0 where no
+// glass sent a ray.
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p, imageSize(shown)))) return;
+    uvec2 pane = texelFetch(guide, p, 0).xy;
+    uint ray = texelFetch(rays, p, 0).x;
+    float d = uintBitsToFloat(pane.y);
+    float z = pane.x != 0u && ray != NONE && (ray & UNTRACED) == 0u && d > 0.0 ? 1.0 / inverseZ(d) : 0.0;
+    if (!(z > 0.01 && z < 5000.0)) {
+        imageStore(shown, p, vec4(0.0));
+        return;
+    }
+    float scale = exposure.read * exposure.write;
+    if (!(scale > 0.0 && scale < 1e30)) scale = 1.0;
+    imageStore(shown, p, vec4(min(unpackLight(imageLoad(reflection, p).x) / scale, vec3(65504.0)), z));
+}

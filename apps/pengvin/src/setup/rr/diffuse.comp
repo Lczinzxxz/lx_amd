@@ -1,0 +1,155 @@
+#version 450
+#extension GL_EXT_control_flow_attributes : require
+#extension GL_EXT_samplerless_texture_functions : require
+#extension GL_GOOGLE_include_directive : require
+#include "light.glsl"
+#include "surface.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(binding = 5) uniform texture2D base;
+// What rough surfaces under a layer of their own reflect, such as wet skin and some cloth. The title adds it to the signal.
+layout(binding = 6) uniform texture2D rough;
+layout(binding = 10, rgba16f) writeonly uniform image2D albedo;
+layout(binding = 11, rgba16f) writeonly uniform image2D noisy;
+// What the filter was given for a pixel, with its depth.
+layout(binding = 13) uniform texture2D before;
+layout(binding = 14, rgba16f) writeonly uniform image2D after;
+// Which of the 16 pixels from two before a texel's own have such a reflection: the step after the filter writes it where it
+// reads it.
+layout(binding = 15, r16ui) writeonly uniform uimage2D lit;
+layout(binding = 16) uniform texture2D filtered;
+// The reflection around a pixel over the last frames, with its depth, or 0 where nothing around has one. The filter takes
+// one light for a texel, and wet and dry skin share texels: in place of the signal it would leave that with its noise.
+layout(binding = 17) uniform texture2D reflectedBefore;
+layout(binding = 18, rgba16f) writeonly uniform image2D reflectedAfter;
+
+// How much of a pixel's light is new while the picture stands still. All of it is once it moves by so many pixels.
+const float FRESH = 0.125;
+const float SLIDE = 4.0;
+// The same for the reflection, which no filter follows. It is too rough to slide over its surface.
+const float FRESH_ROUGH = 0.0625;
+const float SLIDE_ROUGH = 64.0;
+const vec2 CHANGED = vec2(0.2, 0.6);
+const float STRAYED = 0.25;
+
+const int REACH = 2;
+// Whether any of the pixels the group is for has such a reflection: most of the picture has none.
+shared uint anyRough;
+
+bool holdsLight(ivec2 offset) {
+    return pattern == 0u || ((offset.x ^ offset.y) & 1) == 0;
+}
+
+float luminance(vec3 light) { return dot(light, vec3(0.2126, 0.7152, 0.0722)); }
+
+float changed(vec3 now, vec3 then) {
+    float a = luminance(now), b = luminance(then);
+    return smoothstep(CHANGED.x, CHANGED.y, abs(a - b) / max(max(a, b), 1e-6));
+}
+
+bool strayed(ivec2 p, vec3 now, vec4 surface, vec2 full) {
+    ivec2 centre = ivec2(round(vec2(p) + surface.xy * full * 0.25));
+    float then = surface.w + surface.z, low = 65504.0, high = -1.0;
+    if (restarted != 0u || surface.w <= 0.0) return false;
+    [[unroll]] for (int i = 0; i < 9; ++i) {
+        ivec2 q = centre + ivec2(i % 3, i / 3) - 1;
+        if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, imageSize(after))) || abs(texelFetch(before, q, 0).a - then) > 0.02 * then) continue;
+        float old = luminance(texelFetch(filtered, q, 0).rgb);
+        low = min(low, old);
+        high = max(high, old);
+    }
+    float light = luminance(now);
+    return high >= 0.0 && (light < low * (1.0 - STRAYED) || light * (1.0 - STRAYED) > high);
+}
+
+vec3 steadied(texture2D last, ivec2 p, vec3 now, vec4 surface, float share, bool follows) {
+    vec2 full = vec2(textureSize(depth, 0));
+    vec2 slid = surface.xy * full, at = vec2(p) + slid * 0.25;
+    ivec2 corner = ivec2(floor(at));
+    vec2 f = at - vec2(corner);
+    float then = surface.w + surface.z;
+    if (restarted != 0u || share >= 1.0 || surface.w <= 0.0) return now;
+    vec4 sum = vec4(0.0);
+    [[unroll]] for (int i = 0; i < 4; ++i) {
+        ivec2 offset = ivec2(i & 1, i >> 1), q = corner + offset;
+        vec2 part = mix(1.0 - f, f, vec2(offset));
+        vec4 old = texelFetch(last, q, 0);
+        if (all(greaterThanEqual(q, ivec2(0))) && all(lessThan(q, imageSize(after))) && old.a > 0.0 && abs(old.a - then) <= 0.02 * then)
+            sum += vec4(old.rgb, 1.0) * part.x * part.y;
+    }
+    if (sum.a <= 0.01) return now;
+    vec3 old = sum.rgb / sum.a;
+    return mix(old, now, follows ? max(share, changed(now, old)) : share);
+}
+
+void main() {
+    ivec2 size = textureSize(depth, 0);
+    if (gl_LocalInvocationIndex == 0u) anyRough = 0u;
+    barrier();
+    ivec2 centre = ivec2(gl_GlobalInvocationID.xy) * 4;
+    bool near = false;
+    for (int i = 0; right.w > 0.0 && i < 4; ++i) {
+        ivec2 q = centre + ivec2(i & 1, i >> 1) * 2;
+        near = near || texelFetch(rough, pattern == 1u ? ivec2(q.x, q.y >> 1) : q, 0).rgb != vec3(0.0);
+    }
+    if (near) atomicOr(anyRough, 1u);
+    barrier();
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p, imageSize(noisy)))) return;
+    vec2 invSize = 1.0 / vec2(size);
+    ivec2 q = p * 4;
+    vec4 surface = storeSurface(p, q, invSize);
+    imageStore(albedo, p, texelFetch(base, q, 0));
+
+    // Asked for all at once: one that waits for another costs far more than its reading.
+    const int SIDE = 2 * REACH + 1, middle = REACH * SIDE + REACH;
+    float depths[SIDE * SIDE];
+    uint materials[SIDE * SIDE];
+    uint lights[SIDE * SIDE];
+    [[unroll]] for (int i = 0; i < SIDE * SIDE; ++i) {
+        ivec2 at = q + ivec2(i % SIDE, i / SIDE) - REACH;
+        depths[i] = holdsLight(at) ? texelFetch(depth, at, 0).x : 0.0;
+        materials[i] = octahedronBits(texelFetch(normalGloss, i == middle ? q : clamp(at, ivec2(0), size - 1), 0));
+        lights[i] = texelFetch(signal, pattern == 1u ? ivec2(at.x, at.y >> 1) : at, 0).x;
+    }
+    // Outside of the picture there is nothing.
+    if (any(lessThan(q, ivec2(REACH))) || any(greaterThanEqual(q, size - REACH))) {
+        [[unroll]] for (int i = 0; i < SIDE * SIDE; ++i)
+            if (any(greaterThanEqual(uvec2(q + ivec2(i % SIDE, i / SIDE) - REACH), uvec2(size)))) depths[i] = 0.0;
+    }
+    vec4 reflections[SIDE * SIDE];
+    [[unroll]] for (int i = 0; i < SIDE * SIDE; ++i) reflections[i] = vec4(0.0);
+    if (anyRough != 0u) {
+        [[unroll]] for (int i = 0; i < SIDE * SIDE; ++i) {
+            ivec2 at = q + ivec2(i % SIDE, i / SIDE) - REACH;
+            vec3 light = texelFetch(rough, pattern == 1u ? ivec2(at.x, at.y >> 1) : at, 0).rgb;
+            if (depths[i] != 0.0 && light != vec3(0.0) && !any(isnan(light)) && !any(isinf(light))) reflections[i] = vec4(light, 1.0);
+        }
+    }
+    uint bits = 0u;
+    for (int i = 0; anyRough != 0u && i < 16; ++i)
+        if (reflections[(i >> 2) * SIDE + (i & 3)].a > 0.0) bits |= 1u << i;
+    imageStore(lit, p, uvec4(bits));
+    vec4 sum = vec4(unpackLight(lights[middle]), 1.0), reflected = reflections[middle];
+    if (depths[middle] != 0.0) {
+        Point own = Point(inverseZ(depths[middle]), viewRay((vec2(q) + 0.5) * invSize), direction(octahedron(materials[middle])));
+        [[unroll]] for (int y = -REACH; y <= REACH; ++y) {
+            [[unroll]] for (int x = -REACH; x <= REACH; ++x) {
+                if ((x == 0 && y == 0) || !holdsLight(ivec2(x, y))) continue;
+                int at = middle + y * SIDE + x;
+                if (depths[at] == 0.0 || !sameSurface(own, inverseZ(depths[at]), viewRay((vec2(q + ivec2(x, y)) + 0.5) * invSize))) continue;
+                float weight = (abs(x) == REACH ? 0.5 : 1.0) * (abs(y) == REACH ? 0.5 : 1.0)
+                    * smoothstep(0.95, 1.0, dot(own.normal, direction(octahedron(materials[at]))));
+                sum += vec4(unpackLight(lights[at]), 1.0) * weight;
+                reflected += reflections[at] * weight;
+            }
+        }
+    }
+    float slid = length(surface.xy * vec2(size));
+    vec3 light = steadied(before, p, sum.rgb / sum.a, surface, max(slid / SLIDE, FRESH), true);
+    if (strayed(p, light, surface, vec2(size))) imageStore(motionVectors, p, vec4(8.0, 8.0, surface.z, 0.0));
+    imageStore(after, p, vec4(light, surface.w));
+    reflected = reflected.a > 0.0
+        ? vec4(steadied(reflectedBefore, p, reflected.rgb / reflected.a, surface, max(slid / SLIDE_ROUGH, FRESH_ROUGH), false), surface.w) : vec4(0.0);
+    imageStore(reflectedAfter, p, reflected);
+    imageStore(noisy, p, vec4(light, 65504.0));
+}

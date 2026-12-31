@@ -1,0 +1,7 @@
+# The repository is text-only by policy.
+* text=auto eol=lf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+patches/nvidia/*.patch whitespace=-space-before-tab
+patches/mesa.patch whitespace=-space-before-tab
+*.zst binary

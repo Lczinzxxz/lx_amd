@@ -1,0 +1,216 @@
+# Villain Wear in-mod automated runtime test suite (test_suite = on, face_sculpt = on).
+# Grammar: src/testkit/test_suite_logic.rs. Report: villain-wear-tests-report.txt.
+
+test face sliders bind on the lead
+  open
+  wait 4000
+  face head_w 0.3
+  expect_event face_sliders_bound within 6000
+  face_reset
+  wait 1000
+
+test skin preset applies without a hitch
+  skin_preset Tan
+  expect_no_event hitch for 1500
+  expect_log skin tone: built within 1500
+  skin_reset
+  wait 1000
+
+test cat suit, mask and tail wear with live mat_override, strand dyeing and lash/brow strip
+  wait 1500
+  pick 1a63cd8e
+  expect_event takeover_shown item=1a63cd8e within 12000
+  keep 1a63cd8e
+  expect_worn 1a63cd8e within 8000
+  pick f253ef95
+  expect_event takeover_shown item=f253ef95 within 8000
+  keep f253ef95
+  expect_worn f253ef95 within 8000
+  expect_worn 1a63cd8e within 2000
+  # full-head fur mask strips Lucia's base lashes (5305781b) and brows (2e50b2e8)
+  expect_not_worn 5305781b within 2000
+  expect_not_worn 2e50b2e8 within 2000
+  pick 5424b945
+  expect_event takeover_shown item=5424b945 within 8000
+  keep 5424b945
+  expect_worn 5424b945 within 8000
+  # recolouring Cat bodysuit Zone 0 syncs live O(1) mat_override on Cat mask and dyes fur strands
+  zone_rgb 1a63cd8e 0 20aa60
+  expect_log mat_override: applied within 6000
+  expect_event hair_colour_strand_zones within 6000
+  expect_no_event takeover_fur_unshown for 1500
+  clear_colour 1a63cd8e
+  wait 1000
+  remove 5424b945
+  expect_not_worn 5424b945 within 6000
+  remove f253ef95
+  expect_not_worn f253ef95 within 6000
+  remove 1a63cd8e
+  expect_not_worn 1a63cd8e within 6000
+
+test cat custom eyes mask (M9) wears and strips lashes
+  pick e97fe5f6
+  expect_event takeover_shown item=e97fe5f6 within 8000
+  keep e97fe5f6
+  expect_worn e97fe5f6 within 8000
+  expect_not_worn 5305781b within 2000
+  expect_no_event takeover_fur_unshown for 1500
+  remove e97fe5f6
+  expect_not_worn e97fe5f6 within 6000
+
+test cat gloves and paws wear, undo/redo and come off cleanly
+  pick d33c31b3
+  expect_event takeover_shown item=d33c31b3 within 8000
+  keep d33c31b3
+  expect_worn d33c31b3 within 8000
+  pick a839d1ac
+  expect_event takeover_shown item=a839d1ac within 8000
+  keep a839d1ac
+  expect_worn a839d1ac within 8000
+  expect_no_event hitch for 1500
+  expect_no_event takeover_fur_unshown for 1000
+  undo
+  expect_not_worn a839d1ac within 6000
+  redo
+  expect_worn a839d1ac within 6000
+  remove a839d1ac
+  expect_not_worn a839d1ac within 6000
+  remove d33c31b3
+  expect_not_worn d33c31b3 within 6000
+
+test fox full set wears with no fallback bra and live mat_override
+  pick 408405aa
+  expect_event takeover_shown item=408405aa within 8000
+  keep 408405aa
+  expect_worn 408405aa within 8000
+  # fitted female fur copy must not inject FUR_FALLBACK_BRA_F (008ef27d)
+  expect_not_worn 008ef27d within 2000
+  pick c69879c5
+  expect_event takeover_shown item=c69879c5 within 8000
+  keep c69879c5
+  expect_worn c69879c5 within 8000
+  expect_not_worn 5305781b within 2000
+  pick 31e1a092
+  expect_event takeover_shown item=31e1a092 within 8000
+  keep 31e1a092
+  expect_worn 31e1a092 within 8000
+  pick 07e75ff4
+  expect_event takeover_shown item=07e75ff4 within 8000
+  keep 07e75ff4
+  expect_worn 07e75ff4 within 8000
+  pick 7fe398da
+  expect_event takeover_shown item=7fe398da within 8000
+  keep 7fe398da
+  expect_worn 7fe398da within 8000
+  zone_rgb 408405aa 0 20aa60
+  expect_log mat_override: applied within 6000
+  expect_no_event takeover_fur_unshown for 1500
+  clear_colour 408405aa
+  reset
+  wait 2000
+
+test wolf mask and paws wear cleanly
+  pick ed18ae9d
+  expect_event takeover_shown item=ed18ae9d within 8000
+  keep ed18ae9d
+  expect_worn ed18ae9d within 8000
+  pick 8c896b7a
+  expect_event takeover_shown item=8c896b7a within 8000
+  keep 8c896b7a
+  expect_worn 8c896b7a within 8000
+  expect_no_event takeover_fur_unshown for 1500
+  reset
+  wait 2000
+
+test cat whole-suit preset equips all 5 pieces
+  pick fffd0f02
+  expect_event takeover_shown item=fffd0f02 within 10000
+  keep fffd0f02
+  expect_worn 1a63cd8e within 10000
+  expect_worn f253ef95 within 4000
+  expect_worn d33c31b3 within 4000
+  expect_worn a839d1ac within 4000
+  expect_worn 5424b945 within 4000
+  expect_no_event takeover_fur_unshown for 1500
+  reset
+  wait 2000
+
+test take off everything, then restore original
+  # take_off_everything acts on the played character (not the preview copy), so always follow with restore_original
+  action take_off_everything
+  expect_no_event hitch for 1500
+  action restore_original
+  wait 4000
+  expect_no_event hitch for 1000
+
+test reset leaves the menu usable
+  reset
+  wait 2000
+  close
+  wait 1500
+
+test the title's own body split is learnt and tidy-up buttons answer
+  open
+  wait 1500
+  action fix_illegal_combination
+  expect_log appearance ops: fix illegal combination within 4000
+  pick 1a63cd8e
+  expect_event takeover_shown item=1a63cd8e within 8000
+  keep 1a63cd8e
+  expect_worn 1a63cd8e within 8000
+  close
+  # the lead's look changed with the menu closed: the appearance copy is read once and learnt
+  expect_log body_split: learnt within 12000
+  expect_no_event hitch for 2000
+  open
+  reset
+  wait 2000
+  close
+  wait 1500
+
+test experimental small sizes show only on the dressed preview copy, never on the player
+  open
+  wait 3000
+  feet_mark
+  setting experimental_sliders on
+  wait 500
+  size 0.5
+  # the dressed lead copy: at the floor while its worn list settles, then small, standing on the ground (the hips come
+  # down with the size); the player keeps 0.80 at least
+  expect_size copy 0.8 within 2000
+  expect_size copy 0.5 within 8000
+  expect_feet_at_mark within 3000
+  expect_size_at_least player 0.8 for 1000
+  # the copy's clothes off piece by piece: back at the floor before the first piece goes, never below it while undressed
+  remove 4f4a1246
+  expect_event body_size_floored within 5000
+  wait 1000
+  remove 6539db49
+  wait 1000
+  remove dc09f658
+  wait 1000
+  remove 18cd978d
+  wait 1000
+  remove daf6ac13
+  expect_size_at_least copy 0.8 for 4000
+  expect_feet_at_mark within 2000
+  # dressed again: small again only once it settled
+  reset
+  expect_size copy 0.8 within 2000
+  expect_size copy 0.5 within 10000
+  expect_size_at_least player 0.8 for 500
+  # closed: parked at the floor; opened again, it settles again before it is small
+  close
+  expect_event copy_parked within 8000
+  wait 2000
+  open
+  expect_size copy 0.8 within 4000
+  expect_size copy 0.5 within 8000
+  expect_feet_at_mark within 3000
+  size own
+  setting experimental_sliders off
+  wait 1000
+  expect_feet_at_mark within 3000
+  expect_size_at_least player 0.8 for 500
+  close
+  wait 1500

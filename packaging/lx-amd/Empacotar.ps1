@@ -1,0 +1,60 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+param(
+    [Parameter(Mandatory)][string]$Launcher,
+    [Parameter(Mandatory)][string]$Runtime,
+    [Parameter(Mandatory)][string]$Output
+)
+$ErrorActionPreference = 'Stop'
+$source = Split-Path (Split-Path $PSScriptRoot)
+$version = (Get-Content -LiteralPath (Join-Path $source 'packaging/lx-amd-version.txt') -Raw).Trim()
+if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Versão do LX AMD inválida.' }
+$compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+if (!(Test-Path -LiteralPath $compiler)) { throw 'O compilador do .NET Framework 4.x é necessário.' }
+$outputPath = [IO.Path]::GetFullPath($Output)
+$outputDir = Split-Path $outputPath
+New-Item -ItemType Directory -Path $outputDir -Force | Out-Null
+$work = Join-Path $outputDir ('.empacotar-' + [guid]::NewGuid().ToString('N'))
+$payload = Join-Path $work 'runtime'
+New-Item -ItemType Directory -Path (Join-Path $payload 'deps') -Force | Out-Null
+$env:TEMP = $work
+$env:TMP = $work
+
+$files = @('SDL3.dll','msvcp140.dll','vcruntime140.dll','vcruntime140_1.dll',
+    'LICENSE.txt','CREDITS.txt','KEYBINDS.txt')
+foreach ($file in $files) {
+    Copy-Item -LiteralPath (Join-Path $Runtime $file) -Destination $payload
+}
+foreach ($component in @('fsr4','mesa-inst','rr','xefg','xess')) {
+    Copy-Item -LiteralPath (Join-Path $Runtime ('deps/' + $component)) -Destination (Join-Path $payload 'deps') -Recurse
+}
+Copy-Item -LiteralPath (Join-Path $Runtime 'built-in') -Destination $payload -Recurse
+Copy-Item -LiteralPath $Launcher -Destination (Join-Path $payload 'LX AMD.exe')
+foreach ($file in @('LEIA-ME.md', 'gui.json', 'config.toml')) {
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $payload
+}
+$blocked = Get-ChildItem -LiteralPath $payload -File -Recurse |
+    Where-Object Extension -Match '^\.(xvc|rpf|mp3|ogg|wav|flac|opus|m4a|mp4|key|pem)$'
+if ($blocked) { throw 'O instalador deve conter apenas os componentes do launcher.' }
+
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$zip = Join-Path $work 'lx-amd.zip'
+[IO.Compression.ZipFile]::CreateFromDirectory($payload, $zip, [IO.Compression.CompressionLevel]::Optimal, $false)
+$hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
+$metadata = Join-Path $work 'Package.cs'
+@"
+using System.Reflection;
+[assembly: AssemblyTitle("LX AMD - Instalador")]
+[assembly: AssemblyProduct("LX AMD")]
+[assembly: AssemblyVersion("$version.0")]
+[assembly: AssemblyFileVersion("$version.0")]
+internal static class Package {
+    internal const string Version = "$version";
+    internal const string PayloadSha256 = "$hash";
+}
+"@ | Set-Content -LiteralPath $metadata -Encoding utf8
+$icon = Join-Path $source 'apps/pengvin/build/lx-amd.ico'
+& $compiler /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 "/win32icon:$icon" `
+    /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.IO.Compression.dll `
+    "/resource:$zip,lx_amd.zip" "/out:$outputPath" $metadata (Join-Path $PSScriptRoot 'Instalador.cs')
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+Get-FileHash -LiteralPath $outputPath -Algorithm SHA256

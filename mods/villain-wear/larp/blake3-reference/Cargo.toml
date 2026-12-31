@@ -1,0 +1,26 @@
+# BLAKE3 for the larp crates without any SIMD: the official reference implementation (src/reference_impl.rs, unchanged
+# from BLAKE3-team/BLAKE3 tag 1.8.7, reference_impl/reference_impl.rs; CC0-1.0 OR Apache-2.0 OR Apache-2.0 WITH
+# LLVM-exception, LICENSE_* beside this file) behind the part of the `blake3` crate's API they call; its tests check the
+# official test_vectors.json, unchanged from the same tag. The blake3 crate links AVX2/AVX-512 kernels whatever its
+# features say, and the portable Linux .so carries no AVX code at all.
+[package]
+name = "blake3-reference"
+description = "BLAKE3 digests from the upstream reference implementation, no SIMD."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "GPL-3.0-or-later AND (CC0-1.0 OR Apache-2.0 OR Apache-2.0 WITH LLVM-exception)"
+publish.workspace = true
+
+[lib]
+name = "blake3"
+path = "src/lib.rs"
+# the unchanged upstream file's doc example names its own crate (reference_impl)
+doctest = false
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+# the digests are compared against the upstream crate (tests only; never linked into the .so)
+upstream-blake3 = { package = "blake3", version = "1.8.7" }

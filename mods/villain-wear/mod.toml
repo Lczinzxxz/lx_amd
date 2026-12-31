@@ -1,0 +1,7 @@
+name = "Villain Wear"
+version = "0.2.5-hotfix"
+abi = "1.1"
+author = "Villain"
+description = "Change outfits, hair, face and body, or switch characters."
+library = "libvillain_wear.so"
+enabled = false

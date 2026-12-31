@@ -1,0 +1,77 @@
+﻿<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Mascote LX: busto de hipopotamo em facetas de triangulos (cinza claro a quase preto), pescoco curto, ombros arredondados e X vermelho no peito. Um unico DrawingGroup: trocar o mascote e editar so este arquivo.
+         Area 340x340, eixo em x=170. Focinho largo (68..272) com duas narinas em cima, dois dentes de baixo, olhos em calombos acima das sobrancelhas claras, orelhas pequenas nos cantos do crânio.
+         Luz vem da esquerda: facetas claras a esquerda, escuras a direita, sem costura central. Torso termina em y=338 com degrade para o fundo. -->
+    <DrawingGroup x:Key="LxMascotDrawing">
+        <GeometryDrawing Brush="Transparent" Geometry="M0,0 L340,0 L340,340 L0,340 Z"/>
+        <GeometryDrawing Brush="#15151A" Geometry="M116,250 L92,258 L66,270 L46,288 L34,310 L28,338 L312,338 L306,310 L294,288 L274,270 L248,258 L224,250 Z"/>
+        <GeometryDrawing Brush="#2B2B33" Geometry="M116,250 L92,258 L66,270 L100,300 L136,280 Z"/>
+        <GeometryDrawing Brush="#212127" Geometry="M66,270 L46,288 L34,310 L70,324 L100,300 Z"/>
+        <GeometryDrawing Brush="#1A1A1F" Geometry="M34,310 L28,338 L98,338 L70,324 Z"/>
+        <GeometryDrawing Brush="#1F1F25" Geometry="M136,280 L100,300 L70,324 L98,338 L150,338 L158,296 Z"/>
+        <GeometryDrawing Brush="#131317" Geometry="M224,250 L248,258 L274,270 L240,300 L204,280 Z"/>
+        <GeometryDrawing Brush="#0F0F12" Geometry="M274,270 L294,288 L306,310 L270,324 L240,300 Z"/>
+        <GeometryDrawing Brush="#0C0C0E" Geometry="M306,310 L312,338 L242,338 L270,324 Z"/>
+        <GeometryDrawing Brush="#121216" Geometry="M204,280 L240,300 L270,324 L242,338 L190,338 L182,296 Z"/>
+        <GeometryDrawing Brush="#18181D" Geometry="M158,296 L182,296 L190,338 L150,338 Z"/>
+        <GeometryDrawing Brush="#54545E" Geometry="M120,204 L220,204 L228,252 L112,252 Z"/>
+        <GeometryDrawing Brush="#8A8A94" Geometry="M120,204 L168,224 L170,270 L112,252 Z"/>
+        <GeometryDrawing Brush="#54545E" Geometry="M168,224 L220,204 L228,252 L170,270 Z"/>
+        <GeometryDrawing Brush="#9A101014" Geometry="M118,212 L168,228 L222,212 L222,228 L168,246 L118,228 Z"/>
+        <GeometryDrawing Brush="#1D1D23" Geometry="M112,250 L170,272 L228,250 L242,260 L170,286 L98,260 Z"/>
+        <GeometryDrawing Brush="#34343C" Geometry="M112,250 L170,272 L170,286 L98,260 Z"/>
+        <GeometryDrawing Brush="#E0262E" Geometry="M153.3,288.6 L163.5,288.6 L170,294.7 L176.5,288.6 L186.7,288.6 L175.6,302 L186.7,315.3 L176.5,315.3 L170,309.2 L163.5,315.3 L153.3,315.3 L164.4,302 Z"/>
+        <GeometryDrawing Geometry="M116,250 L92,258 L66,270 L46,288 L34,310 L28,338"><GeometryDrawing.Pen><Pen Brush="#4C4C55" Thickness="1.1" LineJoin="Round" StartLineCap="Round" EndLineCap="Round"/></GeometryDrawing.Pen></GeometryDrawing>
+        <GeometryDrawing Geometry="M224,250 L248,258 L274,270 L294,288 L306,310 L312,338"><GeometryDrawing.Pen><Pen Brush="#2E2E35" Thickness="1.0" LineJoin="Round" StartLineCap="Round" EndLineCap="Round"/></GeometryDrawing.Pen></GeometryDrawing>
+        <GeometryDrawing Brush="#B2B2BA"><GeometryDrawing.Geometry><PathGeometry Figures="M92,66 A11,14 0 1 1 114,66 A11,14 0 1 1 92,66 Z"><PathGeometry.Transform><RotateTransform Angle="-18" CenterX="103" CenterY="66"/></PathGeometry.Transform></PathGeometry></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="#5A4A52"><GeometryDrawing.Geometry><PathGeometry Figures="M98.5,68 A5.5,8.5 0 1 1 109.5,68 A5.5,8.5 0 1 1 98.5,68 Z"><PathGeometry.Transform><RotateTransform Angle="-18" CenterX="104" CenterY="68"/></PathGeometry.Transform></PathGeometry></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="#6A6A74"><GeometryDrawing.Geometry><PathGeometry Figures="M226,66 A11,14 0 1 1 248,66 A11,14 0 1 1 226,66 Z"><PathGeometry.Transform><RotateTransform Angle="18" CenterX="237" CenterY="66"/></PathGeometry.Transform></PathGeometry></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="#2E2830"><GeometryDrawing.Geometry><PathGeometry Figures="M230.5,68 A5.5,8.5 0 1 1 241.5,68 A5.5,8.5 0 1 1 230.5,68 Z"><PathGeometry.Transform><RotateTransform Angle="18" CenterX="236" CenterY="68"/></PathGeometry.Transform></PathGeometry></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="#E4E4E8" Geometry="M112,68 L158,92 L100,100 Z"/>
+        <GeometryDrawing Brush="#BEBEC6" Geometry="M112,68 L228,68 L158,92 Z"/>
+        <GeometryDrawing Brush="#8A8A94" Geometry="M228,68 L240,100 L158,92 Z"/>
+        <GeometryDrawing Brush="#CACAD1" Geometry="M100,100 L158,92 L120,112 Z"/>
+        <GeometryDrawing Brush="#74747E" Geometry="M158,92 L240,100 L222,112 Z"/>
+        <GeometryDrawing Brush="#A4A4AD" Geometry="M158,92 L222,112 L120,112 Z"/>
+        <GeometryDrawing Brush="#B9B9C1" Geometry="M100,100 L120,112 L84,118 Z"/>
+        <GeometryDrawing Brush="#585862" Geometry="M240,100 L222,112 L256,118 Z"/>
+        <GeometryDrawing Brush="#DADADF" Geometry="M84,118 L120,112 L150,140 Z"/>
+        <GeometryDrawing Brush="#C0C0C8" Geometry="M120,112 L220,112 L150,140 Z"/>
+        <GeometryDrawing Brush="#A4A4AD" Geometry="M220,112 L200,150 L150,140 Z"/>
+        <GeometryDrawing Brush="#8A8A94" Geometry="M220,112 L256,118 L200,150 Z"/>
+        <GeometryDrawing Brush="#6E6E78" Geometry="M256,118 L272,150 L200,150 Z"/>
+        <GeometryDrawing Brush="#E8E8EC" Geometry="M84,118 L150,140 L68,150 Z"/>
+        <GeometryDrawing Brush="#CBCBD2" Geometry="M68,150 L150,140 L78,190 Z"/>
+        <GeometryDrawing Brush="#B1B1B9" Geometry="M150,140 L160,180 L78,190 Z"/>
+        <GeometryDrawing Brush="#9B9BA4" Geometry="M78,190 L160,180 L112,200 Z"/>
+        <GeometryDrawing Brush="#7C7C86" Geometry="M112,200 L160,180 L228,200 Z"/>
+        <GeometryDrawing Brush="#A9A9B2" Geometry="M150,140 L200,150 L160,180 Z"/>
+        <GeometryDrawing Brush="#5C5C66" Geometry="M200,150 L272,150 L262,190 Z"/>
+        <GeometryDrawing Brush="#686872" Geometry="M200,150 L262,190 L160,180 Z"/>
+        <GeometryDrawing Brush="#4A4A54" Geometry="M160,180 L262,190 L228,200 Z"/>
+        <GeometryDrawing Brush="#8C8C96" Geometry="M78,190 L158,197 L94,216 Z"/>
+        <GeometryDrawing Brush="#6C6C76" Geometry="M94,216 L158,197 L160,224 Z"/>
+        <GeometryDrawing Brush="#4E4E58" Geometry="M262,190 L158,197 L246,216 Z"/>
+        <GeometryDrawing Brush="#3A3A44" Geometry="M246,216 L158,197 L160,224 Z"/>
+        <GeometryDrawing Geometry="M92,194 L130,200 L170,203 L210,200 L248,194"><GeometryDrawing.Pen><Pen Brush="#26262C" Thickness="1.6" LineJoin="Round" StartLineCap="Round" EndLineCap="Round"/></GeometryDrawing.Pen></GeometryDrawing>
+        <GeometryDrawing Brush="#FBFBFC" Geometry="M98,194 L118,196 L108,160 Z"/>
+        <GeometryDrawing Brush="#C4C4CA" Geometry="M108,160 L118,196 L112,196 Z"/>
+        <GeometryDrawing Brush="#DCDCE0" Geometry="M222,196 L242,194 L232,160 Z"/>
+        <GeometryDrawing Brush="#9A9AA2" Geometry="M232,160 L242,194 L236,194 Z"/>
+        <GeometryDrawing Brush="#D2D2D9"><GeometryDrawing.Geometry><PathGeometry Figures="M111,123 A15,8.5 0 1 1 141,123 A15,8.5 0 1 1 111,123 Z"></PathGeometry></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="#131318"><GeometryDrawing.Geometry><PathGeometry Figures="M119.5,125 A6.5,2.6 0 1 1 132.5,125 A6.5,2.6 0 1 1 119.5,125 Z"><PathGeometry.Transform><RotateTransform Angle="-12" CenterX="126" CenterY="125"/></PathGeometry.Transform></PathGeometry></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="#8C8C96"><GeometryDrawing.Geometry><PathGeometry Figures="M199,123 A15,8.5 0 1 1 229,123 A15,8.5 0 1 1 199,123 Z"></PathGeometry></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="#0E0E12"><GeometryDrawing.Geometry><PathGeometry Figures="M207.5,125 A6.5,2.6 0 1 1 220.5,125 A6.5,2.6 0 1 1 207.5,125 Z"><PathGeometry.Transform><RotateTransform Angle="12" CenterX="214" CenterY="125"/></PathGeometry.Transform></PathGeometry></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="#F4F4F6"><GeometryDrawing.Geometry><PathGeometry Figures="M118,84 A13,10 0 1 1 144,84 A13,10 0 1 1 118,84 Z"></PathGeometry></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="#E0262E"><GeometryDrawing.Geometry><PathGeometry Figures="M128.2,85 A4.8,4.8 0 1 1 137.8,85 A4.8,4.8 0 1 1 128.2,85 Z"></PathGeometry></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="#0E0E10"><GeometryDrawing.Geometry><PathGeometry Figures="M131.8,85 A2.2,2.2 0 1 1 136.2,85 A2.2,2.2 0 1 1 131.8,85 Z"></PathGeometry></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="#9C9CA6"><GeometryDrawing.Geometry><PathGeometry Figures="M196,84 A13,10 0 1 1 222,84 A13,10 0 1 1 196,84 Z"></PathGeometry></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="#E0262E"><GeometryDrawing.Geometry><PathGeometry Figures="M202.2,85 A4.8,4.8 0 1 1 211.8,85 A4.8,4.8 0 1 1 202.2,85 Z"></PathGeometry></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="#0E0E10"><GeometryDrawing.Geometry><PathGeometry Figures="M203.8,85 A2.2,2.2 0 1 1 208.2,85 A2.2,2.2 0 1 1 203.8,85 Z"></PathGeometry></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="#FFFFFF" Geometry="M116,98 L148,94 L148,98 L118,103 Z"/>
+        <GeometryDrawing Brush="#7C7C86" Geometry="M224,98 L192,94 L192,98 L222,103 Z"/>
+        <GeometryDrawing Geometry="M112,68 L228,68 L240,100 L256,118 L272,150 L262,190 L246,216 L160,224 L94,216 L78,190 L68,150 L84,118 L100,100 L112,68"><GeometryDrawing.Pen><Pen Brush="#0A0A0B" Thickness="1.1" LineJoin="Round" StartLineCap="Round" EndLineCap="Round"/></GeometryDrawing.Pen></GeometryDrawing>
+        <GeometryDrawing Geometry="M0,308 L340,308 L340,340 L0,340 Z"><GeometryDrawing.Brush><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#000B0B0C" Offset="0"/><GradientStop Color="#F00B0B0C" Offset="0.8"/><GradientStop Color="#0B0B0C" Offset="1"/></LinearGradientBrush></GeometryDrawing.Brush></GeometryDrawing>
+    </DrawingGroup>
+</ResourceDictionary>

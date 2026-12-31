@@ -1,0 +1,26 @@
+# render accounting of tools/thumbs/bake.py: one row per renders index row (LOCAL, never shipped)
+# columns: item render_kind outcome(used|outranked|excluded) reason
+00001009	mesh-only	excluded	repeated item (line 4); the first row is kept
+00001048	photo	excluded	malformed row (line 18): bad kind 'photo'
+00001049	mesh-material	excluded	malformed row (line 19): bad verified 'maybe'
+0000104a	mesh-material	excluded	malformed row (line 20): mesh-material render without material_refs
+00001045	mesh-only	excluded	malformed row (line 21): mesh-only render with material_refs
+zzzz	mesh-only	excluded	malformed row (line 24): item is not 8 hex digits
+0000104d	mesh-only	excluded	malformed row (line 25): fewer than 6 fields
+0000104e	mesh-only	excluded	malformed row (line 26): no mesh_ref
+00001008	mesh-only	used	card picture
+00001009	mesh-material	used	card picture
+0000100a	mesh-only	used	card picture; also shown on 4 other items of its base card; suspect: FIXTURE shared mesh-only suspect
+0000100c	mesh-material	excluded	render-overrides: FIXTURE known-bad render
+00001010	mesh-material	used	card picture
+00001011	mesh-material	excluded	render-overrides: FIXTURE known-bad render
+00001019	mesh-material	excluded	render-overrides: FIXTURE known-bad render
+00001027	mesh-material	used	card picture
+00001028	mesh-only	used	card picture
+00001029	mesh-material	excluded	render-overrides: FIXTURE known-bad render
+0000102a	mesh-material	used	card picture; suspect: FIXTURE zone colours doubtful
+0000102f	mesh-material	outranked	own print-artwork (verified) wins (ttpf:fixture_icons:6 print on 556B2FFF)
+00001037	mesh-only	used	card picture
+0000103f	mesh-only	used	card picture
+0000104b	mesh-material	excluded	failed to load 0000104b.png: missing
+0000104c	mesh-material	excluded	failed to load 0000104c.png: not a PNG

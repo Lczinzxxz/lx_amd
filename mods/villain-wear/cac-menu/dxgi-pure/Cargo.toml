@@ -1,0 +1,13 @@
+[package]
+name = "cac-dxgi-pure"
+version = "0.1.0"
+edition.workspace = true
+authors = ["Villain <https://github.com/Villain-GH>"]
+description = "Villain Wear DXGI hook logic with no Windows calls: vtable slot numbers, present statistics, the three-strikes switch, the busy guard, the swapchain registry, the mode cell. Host-tested."
+license = "GPL-3.0-or-later"
+publish = false
+
+[dependencies]
+
+[lints]
+workspace = true

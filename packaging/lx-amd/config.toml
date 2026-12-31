@@ -1,0 +1,48 @@
+# LX AMD · configuração do portátil
+
+[display]
+fullscreen = true
+vsync = false
+refresh_slots = true
+
+[run]
+precompile = "first"
+warm_objects = true
+
+[paths]
+cache = "cache"
+saves = "saves"
+
+[profile."LX Nitidez FSR".title]
+console = "series-s"
+
+[profile."LX Nitidez FSR".display]
+upscaler = "fsr4"
+upscaler_quality = "quality"
+frame_interval = 16.666667
+
+[profile."LX Fluidez".title]
+console = "series-s"
+
+[profile."LX Fluidez".display]
+upscaler = "fsr4"
+upscaler_quality = "balanced"
+frame_interval = 16.666667
+[profile."LX Resposta Rápida".title]
+console = "series-s"
+
+[profile."LX Resposta Rápida".display]
+upscaler = "fsr4"
+upscaler_quality = "quality"
+frame_generation = "off"
+frame_warp = true
+frame_start = "anti_lag"
+
+[profile."LX Ray Regeneration".title]
+console = "series-s"
+
+[profile."LX Ray Regeneration".display]
+upscaler = "fsr4"
+upscaler_quality = "quality"
+frame_generation = "off"
+ray_regeneration = true

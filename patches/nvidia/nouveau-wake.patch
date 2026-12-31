@@ -1,0 +1,38 @@
+drm/nouveau/gsp: keep the libos arguments for the resume of RTX 50 cards
+
+An RTX 50 card didn't come back from sleep: "gsp: init failed, -110".
+
+r535_gsp_postinit() frees the libos arguments after the first start. Cards up to RTX 40 get
+their address only once, in tu102_gsp_oneinit(). RTX 50 cards start through the FSP, and
+gh100_gsp_init() writes the address into the boot arguments again on every resume. By then
+the buffer is gone and nvkm_gsp_mem_dtor() has cleared its address, so GSP-RM is started with
+its arguments at address 0. The loader still finishes, but GSP-RM never reports that it is ready.
+
+Keep the buffer until the module is unloaded, like NVIDIA's driver does. This also frees it
+if the first start fails.
+
+diff --git a/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r535/gsp.c b/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r535/gsp.c
+index 71cfa0f..faba899 100644
+--- a/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r535/gsp.c
++++ b/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r535/gsp.c
+@@ -323,9 +323,10 @@ r535_gsp_postinit(struct nvkm_gsp *gsp)
+ 	nvkm_inth_allow(&gsp->subdev.inth);
+ 	nvkm_wr32(device, 0x110004, 0x00000040);
+ 
+-	/* Release the DMA buffers that were needed only for boot and init */
++	/* Release the DMA buffer that was needed only for boot and init. The libos arguments
++	 * stay, gh100_gsp_init() gives their address to the GSP again on resume.
++	 */
+ 	nvkm_gsp_mem_dtor(&gsp->boot.fw);
+-	nvkm_gsp_mem_dtor(&gsp->libos);
+ 
+ 	return ret;
+ }
+@@ -2138,6 +2139,7 @@ r535_gsp_dtor(struct nvkm_gsp *gsp)
+ 	nvkm_gsp_dtor_fws(gsp);
+ 	nvkm_gsp_fwsec_sb_dtor(gsp);
+ 
++	nvkm_gsp_mem_dtor(&gsp->libos);
+ 	nvkm_gsp_mem_dtor(&gsp->rmargs);
+ 	nvkm_gsp_mem_dtor(&gsp->wpr_meta);
+ 	nvkm_gsp_mem_dtor(&gsp->shm.mem);

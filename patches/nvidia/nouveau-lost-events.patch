@@ -1,0 +1,33 @@
+drm/nouveau/gsp: don't let a masked interrupt block the GSP's vector
+Author: sur
+
+A monitor that was turned off and on, or woke up from screen sleep, often stayed black:
+its plug event waited in the GSP's message queue and nobody read it.
+
+r535_gsp_intr() can find SWGEN0 pending but masked by GSP-RM. It then returned IRQ_NONE,
+and nvkm_intr() blocks a vector that nobody handles. From then on the GSP's events only
+arrived when another interrupt of the same subtree happened to fire, or with the reply to
+the next RPC. With the screen off there may be neither. Seen on a GB203 with 570 firmware:
+vector 155 pending in the leaf register but not enabled, SWGEN0 pending, two messages in the
+queue. Enabling the vector by hand delivered the event at once.
+
+Return IRQ_HANDLED instead, and retrigger, in case the mask is lifted while we look.
+
+diff --git a/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r535/gsp.c b/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r535/gsp.c
+index b343f25..71cfa0f 100644
+--- a/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r535/gsp.c
++++ b/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r535/gsp.c
+@@ -68,7 +68,12 @@ r535_gsp_intr(struct nvkm_inth *inth)
+ 
+ 	if (!stat) {
+ 		nvkm_debug(subdev, "inte %08x %08x\n", intr, inte);
+-		return IRQ_NONE;
++		/* GSP-RM masks its interrupts for a moment now and then, and one may be
++		 * pending behind that. With IRQ_NONE, nvkm_intr() would block the vector
++		 * for good, and events like hotplugs would only arrive by chance.
++		 */
++		nvkm_falcon_intr_retrigger(&gsp->falcon);
++		return IRQ_HANDLED;
+ 	}
+ 
+ 	if (stat & 0x00000040) {

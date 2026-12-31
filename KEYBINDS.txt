@@ -1,0 +1,67 @@
+RICO (Responsive Input Controls Overhaul) - keyboard and mouse bindings
+
+On by default with pengvin run (input.keyboard_mouse = false in config.toml turns RICO off and keeps host keys, buttons, wheel and look from the title).
+Change them in config/key-binds.rdr2.txt (ACTION = Key), or input.key_binds = "<file>" in config.toml for another file;
+restart the game after editing. Mouse tuning: config/mouse-tune.txt (read again while playing).
+A controller works alongside: prompts and bindings follow the device used last.
+
+Each key does only what is listed for it: the game picks the right one by situation
+(G pushes someone next to you, taunts while you hold right click on them, and punches in a fight).
+
+MOUSE
+  Left click        Attack / fire, kick someone on the ground, grapple | Zoom at a ZOOM prompt | Map: set waypoint
+  Right click       Aim / lock on (hold) | Driving: take out the gun, or put it away (short click)
+  Middle click      Focus mode | Map: point of interest
+  Mouse wheel       Weapon wheel closed: next weapon clockwise (up) or the other way (down); music open on foot: next / previous station; on the weapon wheel, up = next gun in the slot | Binoculars / scope: zoom (up = in)
+  Mouse move        Camera; picks the weapon wheel slot while it is open (left click there: its tabs, its quick slots and, on the Items tab, an item)
+
+MOVEMENT
+  W A S D           Move (and drive / steer); the MOVE_ lines of the binds file change them
+
+KEYS
+  Space             Jump | Surface (swimming) | Context action | Block (hold) / dodge (tap) in a fight | Extra lock-on option 3 | Handbrake (vehicle) | Vehicle jump | Bike jump | Deploy parachute | Menus: extra option
+  Shift             Run / sprint | Plane: nose up | Boost (vehicle) | Pedal faster (bike) | Shop: change currency (hold)
+  Ctrl              Crouch / stealth | Plane: nose down | Dive (swimming) | Duck (vehicle)
+  Alt               Item wheel | Show info / map overview | Radar mode
+  Tab               Holster / unholster (tap) | Holster (vehicle) | Weapon wheel (hold) | Weapon wheel: keep open | Quick equip (tap)
+  CapsLock          Focus mode | Undock a boat
+  Q                 Enter / exit cover | Radio (tap: next station, hold: wheel) | Menus: previous tab
+  E                 Interact | Enter vehicle | Horn | Grapple (unarmed, no gun out) | Grapple | Rob (locked on) | Shop: buy | Item wheel: use item | Sit (hold) | Radio wheel: next station | Menus: next tab
+  R                 Take / carry | Pick up | Loot | Drop carried item | Block (hold) / dodge (tap) in a fight | Greet / defuse (locked on) | Greet | Reload | Reload (vehicle) | Shop: sell | Weapon wheel: next tab | Radio wheel: turn on / off
+  F                 Enter / exit vehicle | Context action 2 | Antagonise / threaten (locked on) | Shop: special | Menus: extra option 2
+  G                 Push someone (out of a fight) | Punch / melee attack | Attack while grappling | Vehicle melee (door hit) | Extra lock-on option 1 | Radio wheel: volume
+  H                 Headlights (off, on, high beam) | Hold on foot: music (earbuds, house radio) | Extra lock-on option 2 | Taunt emote
+  Z                 Plane: yaw left | Show info / map overview | Radar mode | Menus: previous secondary tab
+  X                 Swap camera shoulder | Duck (vehicle) | Radio wheel: previous station | Menus: next secondary tab
+  C                 Look behind | Cinematic shot change | Plane: yaw right
+  V                 Cycle camera | Cinematic camera | Use the item in hand (eat, drink, smoke) | Focus camera | Binoculars: scan
+  B                 Switch firing mode | Toggle weapon scope | Shop: pay bounty | Phone (and accept a call)
+  M                 Open map | Map: close
+  I                 Quick use item
+  U                 Lock-on: target info / track
+  O                 Change seat
+  Y                 Roof
+  J                 Left indicator
+  K                 Right indicator
+  P                 Pause menu
+  Home              Photo mode
+  F1                Interact with feed message
+  F9                Drop weapon
+  F10               Drop ammo
+  F12               Mark this moment in the recording (pengvin run --profiling only)
+  Enter             Menus: accept | Skip cutscene | Minigame action | Phone: accept call
+  Backspace         Menus / phone: back | Phone: decline / hang up | Quit minigame | Release (grapple / carry)
+  Comma             Previous radio station
+  Period            Next radio station
+  Minus             Previous radio track
+  Equals            Next radio track
+
+MENUS (also)
+  Arrow keys        Move in menus (Up also opens the phone)
+  Esc               Pause menu (in play) | Menus, map and phone: back / close | Phone: decline / hang up
+  Number pad 8 4 5 6  Right stick (8 up, 5 or 2 down, 4 left, 6 right), everywhere: wheels, menus, hotwiring. NumLock on.
+
+HOTWIRING A CAR
+  Mouse             Right side: turns the wire around the dial (move it in a circle)
+  W (tap)           Left side: each tap turns the wire further around; it slides back when you stop
+                    (tap speed: minigame_tap_step / minigame_tap_fall in config/mouse-tune.txt)

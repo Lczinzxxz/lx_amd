@@ -1,0 +1,37 @@
+[package]
+name = "villain-wear"
+version = "0.2.5-hotfix"
+edition.workspace = true
+authors = ["Villain <https://github.com/Villain-GH>"]
+license = "GPL-3.0-or-later"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+cac-core = { path = "cac-menu/core" }
+cac-render = { path = "cac-menu/render" }
+cac-ui = { path = "cac-menu/ui" }
+cac-input-pure = { path = "cac-menu/input-pure" }
+cac-body-pure = { path = "cac-menu/body-pure" }
+cac-garment = { path = "cac-menu/garment" }
+pengvin-mod = { path = "../../crates/pengvin-mod" }
+libc.workspace = true
+miniz_oxide = { version = "=0.8.9", optional = true }
+
+# LARP (PengVIn only): its own crate finds the edits LARP serves, so Lucia's fur copies carry them too (fur_larp.rs).
+[target.'cfg(target_os = "linux")'.dependencies]
+larp-mods = { path = "larp/larp-mods" }
+blake3 = { package = "blake3-reference", path = "larp/blake3-reference" }
+
+# round trips through LARP's inflate with zlib-rs as larp-mods builds it (tests only)
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+zlib-rs = { version = "0.6.8", default-features = false, features = ["rust-allocator"] }
+
+[features]
+# Debug and capture tooling for the test suite (src/testkit); a player build has none of it.
+testkit = ["cac-ui/testkit", "dep:miniz_oxide"]
+
+[lints]
+workspace = true

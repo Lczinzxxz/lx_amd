@@ -1,0 +1,143 @@
+use std::cell::Cell;
+use std::ffi::{c_int, c_void};
+use std::ptr;
+use std::time::{Duration, Instant};
+
+use wayland_client::protocol::{wl_callback, wl_display, wl_surface};
+
+use super::{Wayland, WlArgument, WlDisplay, WlEventQueue, WlMessage, WlProxy, interface, wayland};
+use crate::window::NativeWindow;
+
+/// A `wl_callback` waited for with a time limit.
+pub struct Question {
+    wl: &'static Wayland,
+    display: *mut WlDisplay,
+    wrapper: *mut c_void,
+    request: u16,
+    queue: *mut WlEventQueue,
+    asked: *mut WlProxy,
+    answered: Box<Cell<bool>>,
+}
+
+// SAFETY: libwayland takes its calls from any thread, and the queue and what is on it are used through `&mut self` alone.
+unsafe impl Send for Question {}
+
+unsafe extern "C" fn dispatch_answer(
+    user_data: *const c_void,
+    _target: *mut c_void,
+    _opcode: u32,
+    _msg: *const WlMessage,
+    _args: *mut WlArgument,
+) -> c_int {
+    unsafe { (*user_data.cast::<Cell<bool>>()).set(true) };
+    0
+}
+
+impl Question {
+    /// Answered once the compositor has read what it was sent.
+    pub fn alive(window: NativeWindow) -> Option<Self> {
+        let NativeWindow::Wayland { display, .. } = window else { return None };
+        Self::on(display, display, wl_display::REQ_SYNC_OPCODE)
+    }
+
+    /// Asked before a frame is committed, answered once the compositor shows it. A hidden window gets no answer.
+    pub fn shown(window: NativeWindow) -> Option<Self> {
+        let NativeWindow::Wayland { display, surface } = window else { return None };
+        Self::on(display, surface, wl_surface::REQ_FRAME_OPCODE)
+    }
+
+    fn on(display: *mut WlDisplay, target: *mut c_void, request: u16) -> Option<Self> {
+        let wl = wayland().ok()?;
+        unsafe {
+            let queue = (wl.display_create_queue)(display);
+            if queue.is_null() {
+                return None;
+            }
+            let wrapper = (wl.proxy_create_wrapper)(target);
+            if wrapper.is_null() {
+                (wl.event_queue_destroy)(queue);
+                return None;
+            }
+            (wl.proxy_set_queue)(wrapper, queue);
+            Some(Self { wl, display, wrapper, request, queue, asked: ptr::null_mut(), answered: Box::default() })
+        }
+    }
+
+    /// Asks, unless an answer is still to come.
+    pub fn ask(&mut self) {
+        if !self.asked.is_null() {
+            return;
+        }
+        let wl = self.wl;
+        unsafe {
+            let mut args = [WlArgument { o: ptr::null() }];
+            self.asked =
+                wl.send(self.wrapper, self.request, interface::<wl_callback::WlCallback>(), &mut args);
+            if !self.asked.is_null() {
+                self.answered.set(false);
+                let told = ptr::from_ref(&*self.answered).cast::<c_void>();
+                (wl.proxy_add_dispatcher)(self.asked, dispatch_answer, told, told.cast_mut());
+            }
+        }
+    }
+
+    /// Whether no answer is to come any more, waiting up to `wait` for one.
+    pub fn answered(&mut self, wait: Duration) -> bool {
+        if self.asked.is_null() {
+            return true;
+        }
+        let wl = self.wl;
+        let until = Instant::now() + wait;
+        unsafe {
+            loop {
+                if (wl.display_dispatch_queue_pending)(self.display, self.queue) < 0 {
+                    return true;
+                }
+                if self.answered.get() {
+                    self.forget();
+                    return true;
+                }
+                if (wl.display_prepare_read_queue)(self.display, self.queue) != 0 {
+                    continue;
+                }
+                (wl.display_flush)(self.display);
+                let left = until.saturating_duration_since(Instant::now()).as_millis();
+                let mut fd = libc::pollfd {
+                    fd: (wl.display_get_fd)(self.display),
+                    events: libc::POLLIN,
+                    revents: 0,
+                };
+                let ready = libc::poll(&raw mut fd, 1, left.min(i32::MAX as u128) as c_int);
+                if ready > 0 {
+                    if (wl.display_read_events)(self.display) < 0 {
+                        return true;
+                    }
+                    continue;
+                }
+                let interrupted = ready < 0
+                    && std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted;
+                (wl.display_cancel_read)(self.display);
+                if !interrupted {
+                    return false;
+                }
+            }
+        }
+    }
+
+    fn forget(&mut self) {
+        if !self.asked.is_null() {
+            unsafe { (self.wl.proxy_destroy)(self.asked) };
+            self.asked = ptr::null_mut();
+        }
+    }
+}
+
+impl Drop for Question {
+    fn drop(&mut self) {
+        self.forget();
+        unsafe {
+            (self.wl.proxy_wrapper_destroy)(self.wrapper);
+            (self.wl.event_queue_destroy)(self.queue);
+        }
+    }
+}

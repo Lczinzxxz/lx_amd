@@ -1,0 +1,36 @@
+export component SplashArtwork inherits Window {
+    in property <bool> christmas: false;
+    width: 1000px;
+    height: 838px;
+    background: root.christmas ? #3a1519 : #111111;
+
+    Image {
+        x: 167px; y: 69px; width: 666px; height: 457px;
+        source: root.christmas
+            ? @image-url("../../../crates/pengvin-gui/assets/brand/lockup-sun-xmas.svg")
+            : @image-url("../../../crates/pengvin-gui/assets/brand/lockup-sun.svg");
+        image-fit: contain;
+    }
+
+    Rectangle {
+        x: 223px; y: 0px; width: 554px; height: 523px;
+        clip: true;
+        Image {
+            x: 32px; y: 53px; width: 490px; height: 490px;
+            source: @image-url("../../../crates/pengvin-gui/assets/brand/lx-hipopotamo.png");
+            image-fit: contain;
+        }
+        if root.christmas: Image {
+            x: 150px; y: -17px; width: 289px; height: 193px;
+            source: @image-url("../../../crates/pengvin-gui/assets/brand/lx-gorro-natal.png");
+            image-fit: contain;
+        }
+    }
+
+    HorizontalLayout {
+        x: 0; y: 522px; width: parent.width; height: 221px;
+        alignment: center; spacing: 20px;
+        Text { text: "LX"; font-family: "Segoe UI"; font-size: 180px; font-weight: 900; color: #fcfaf8; vertical-alignment: center; }
+        Text { text: "AMD"; font-family: "Segoe UI"; font-size: 180px; font-weight: 900; color: root.christmas ? #32a765 : #e22136; vertical-alignment: center; }
+    }
+}

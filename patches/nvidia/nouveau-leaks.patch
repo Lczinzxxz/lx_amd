@@ -1,0 +1,113 @@
+drm/nouveau: give back what is held when the firmware or a picture refuses
+
+The GSP's reply stays with the caller even if the firmware refuses a request. nvkm_gsp_rm_ctrl_rd() and the backlight
+calls lost it then, and r535_outp_new() lost it for every output that isn't used. nv50_wndw_prepare_fb() left the
+picture pinned in the card's memory if something failed after the pin, and nobody else unpins it.
+diff --git a/drivers/gpu/drm/nouveau/dispnv50/wndw.c b/drivers/gpu/drm/nouveau/dispnv50/wndw.c
+index 066c5df..2d255be 100644
+--- a/drivers/gpu/drm/nouveau/dispnv50/wndw.c
++++ b/drivers/gpu/drm/nouveau/dispnv50/wndw.c
+@@ -588,15 +588,19 @@ nv50_wndw_prepare_fb(struct drm_plane *plane, struct drm_plane_state *state)
+ 	}
+ 
+ 	ret = drm_gem_plane_helper_prepare_fb(plane, state);
+-	if (ret)
++	if (ret) {
++		nouveau_bo_unpin(nvbo);
+ 		return ret;
++	}
+ 
+ 	asyw->image.offset[0] = nvbo->offset;
+ 
+ 	if (wndw->func->prepare) {
+ 		asyh = nv50_head_atom_get_new(asyw->state.state, asyw->state.crtc);
+-		if (IS_ERR(asyh))
++		if (IS_ERR(asyh)) {
++			nouveau_bo_unpin(nvbo);
+ 			return PTR_ERR(asyh);
++		}
+ 
+ 		wndw->func->prepare(wndw, asyh, asyw);
+ 	}
+diff --git a/drivers/gpu/drm/nouveau/include/nvkm/subdev/gsp.h b/drivers/gpu/drm/nouveau/include/nvkm/subdev/gsp.h
+index 5d7f86d..8ae83a0 100644
+--- a/drivers/gpu/drm/nouveau/include/nvkm/subdev/gsp.h
++++ b/drivers/gpu/drm/nouveau/include/nvkm/subdev/gsp.h
+@@ -377,8 +377,11 @@ nvkm_gsp_rm_ctrl_rd(struct nvkm_gsp_object *object, u32 cmd, u32 repc)
+ 		return argv;
+ 
+ 	ret = nvkm_gsp_rm_ctrl_push(object, &argv, repc);
+-	if (ret)
++	if (ret) {
++		/* The reply stays with the caller even if the firmware refuses. */
++		object->client->gsp->rm->api->ctrl->done(object, argv);
+ 		return ERR_PTR(ret);
++	}
+ 	return argv;
+ }
+ 
+diff --git a/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r535/disp.c b/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r535/disp.c
+index f5f2217..b1ab2b8 100644
+--- a/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r535/disp.c
++++ b/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r535/disp.c
+@@ -277,13 +277,11 @@ r535_bl_ctrl(struct nvkm_disp *disp, unsigned display_id, bool set, int *pval)
+ 	ctrl->brightness = *pval;
+ 
+ 	ret = nvkm_gsp_rm_ctrl_push(&disp->rm.objcom, &ctrl, sizeof(*ctrl));
+-	if (ret)
+-		return ret;
+-
+-	*pval = ctrl->brightness;
++	if (!ret)
++		*pval = ctrl->brightness;
+ 
+ 	nvkm_gsp_rm_ctrl_done(&disp->rm.objcom, ctrl);
+-	return 0;
++	return ret;
+ }
+ 
+ static int
+@@ -1272,6 +1270,7 @@ r535_outp_new(struct nvkm_disp *disp, u32 id)
+ 
+ 	switch (ctrl->type) {
+ 	case NV0073_CTRL_SPECIFIC_OR_TYPE_NONE:
++		nvkm_gsp_rm_ctrl_done(&disp->rm.objcom, ctrl);
+ 		return 0;
+ 	case NV0073_CTRL_SPECIFIC_OR_TYPE_SOR:
+ 		switch (ctrl->protocol) {
+@@ -1297,12 +1296,14 @@ r535_outp_new(struct nvkm_disp *disp, u32 id)
+ 			break;
+ 		default:
+ 			WARN_ON(1);
++			nvkm_gsp_rm_ctrl_done(&disp->rm.objcom, ctrl);
+ 			return -EINVAL;
+ 		}
+ 
+ 		break;
+ 	default:
+ 		WARN_ON(1);
++		nvkm_gsp_rm_ctrl_done(&disp->rm.objcom, ctrl);
+ 		return -EINVAL;
+ 	}
+ 
+diff --git a/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r570/disp.c b/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r570/disp.c
+index 8a23837..4b380dc 100644
+--- a/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r570/disp.c
++++ b/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r570/disp.c
+@@ -217,13 +217,11 @@ r570_bl_ctrl(struct nvkm_disp *disp, unsigned display_id, bool set, int *pval)
+ 	ctrl->brightnessType = NV0073_CTRL_SPECIFIC_BACKLIGHT_BRIGHTNESS_TYPE_PERCENT100;
+ 
+ 	ret = nvkm_gsp_rm_ctrl_push(&disp->rm.objcom, &ctrl, sizeof(*ctrl));
+-	if (ret)
+-		return ret;
+-
+-	*pval = ctrl->brightness;
++	if (!ret)
++		*pval = ctrl->brightness;
+ 
+ 	nvkm_gsp_rm_ctrl_done(&disp->rm.objcom, ctrl);
+-	return 0;
++	return ret;
+ }
+ 
+ static int

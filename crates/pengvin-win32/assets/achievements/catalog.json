@@ -1,0 +1,442 @@
+[
+  {
+    "id": "1",
+    "name": "Gone Fishin'",
+    "description": "Wrap up the Gone Fishing mission.",
+    "locked_description": "Keep playing to reveal this achievement.",
+    "gamerscore": 5,
+    "hidden": true
+  },
+  {
+    "id": "2",
+    "name": "Trouble in Paradise",
+    "description": "Make it through the first chapter.",
+    "locked_description": "Keep playing to reveal this achievement.",
+    "gamerscore": 20,
+    "hidden": true
+  },
+  {
+    "id": "3",
+    "name": "Dirty Money Run",
+    "description": "Make it through chapter two.",
+    "locked_description": "Keep playing to reveal this achievement.",
+    "gamerscore": 20,
+    "hidden": true
+  },
+  {
+    "id": "4",
+    "name": "Welcome to Vice",
+    "description": "Make it through chapter three.",
+    "locked_description": "Keep playing to reveal this achievement.",
+    "gamerscore": 20,
+    "hidden": true
+  },
+  {
+    "id": "5",
+    "name": "Penthouse View",
+    "description": "Make it through chapter four.",
+    "locked_description": "Keep playing to reveal this achievement.",
+    "gamerscore": 20,
+    "hidden": true
+  },
+  {
+    "id": "6",
+    "name": "Know When to Walk Away",
+    "description": "Finish the last job of the story.",
+    "locked_description": "Keep playing to reveal this achievement.",
+    "gamerscore": 50,
+    "hidden": true
+  },
+  {
+    "id": "7",
+    "name": "Ride or Die",
+    "description": "Finish the Breakfast Run mission with your partner.",
+    "locked_description": "Keep playing to reveal this achievement.",
+    "gamerscore": 10,
+    "hidden": true
+  },
+  {
+    "id": "8",
+    "name": "Vault Cracker",
+    "description": "Pull off The Cartel Heist.",
+    "locked_description": "Keep playing to reveal this achievement.",
+    "gamerscore": 25,
+    "hidden": true
+  },
+  {
+    "id": "9",
+    "name": "Blood Is Thicker",
+    "description": "Finish the Child's Play mission.",
+    "locked_description": "Keep playing to reveal this achievement.",
+    "gamerscore": 15,
+    "hidden": true
+  },
+  {
+    "id": "10",
+    "name": "Headline Act",
+    "description": "Finish the Headliners mission.",
+    "locked_description": "Keep playing to reveal this achievement.",
+    "gamerscore": 15,
+    "hidden": true
+  },
+  {
+    "id": "11",
+    "name": "Airport Takeover",
+    "description": "Finish the VCIA Takedown mission.",
+    "locked_description": "Keep playing to reveal this achievement.",
+    "gamerscore": 25,
+    "hidden": true
+  },
+  {
+    "id": "12",
+    "name": "White Christmas",
+    "description": "See Operation Savage Glory through.",
+    "locked_description": "Keep playing to reveal this achievement.",
+    "gamerscore": 25,
+    "hidden": true
+  },
+  {
+    "id": "13",
+    "name": "All the Way",
+    "description": "Hit 100% completion. Every last thing.",
+    "locked_description": "Hit 100% completion. Every last thing.",
+    "gamerscore": 100,
+    "hidden": false
+  },
+  {
+    "id": "14",
+    "name": "Daredevil",
+    "description": "Pull off 250 stunts.",
+    "locked_description": "Pull off 250 stunts.",
+    "gamerscore": 40,
+    "hidden": false
+  },
+  {
+    "id": "15",
+    "name": "Jack of All Trades",
+    "description": "Give every activity a go at least once.",
+    "locked_description": "Give every activity a go at least once.",
+    "gamerscore": 20,
+    "hidden": false
+  },
+  {
+    "id": "16",
+    "name": "Dead Eye",
+    "description": "Take gold on every shooting range challenge.",
+    "locked_description": "Take gold on every shooting range challenge.",
+    "gamerscore": 40,
+    "hidden": false
+  },
+  {
+    "id": "17",
+    "name": "Sky Pilot",
+    "description": "Win a drone race at every track.",
+    "locked_description": "Win a drone race at every track.",
+    "gamerscore": 15,
+    "hidden": false
+  },
+  {
+    "id": "18",
+    "name": "Speed for Cash",
+    "description": "Win 20 different races.",
+    "locked_description": "Win 20 different races.",
+    "gamerscore": 20,
+    "hidden": false
+  },
+  {
+    "id": "19",
+    "name": "Catch of the Day",
+    "description": "Out-fish Cal in a fishing challenge.",
+    "locked_description": "Out-fish Cal in a fishing challenge.",
+    "gamerscore": 10,
+    "hidden": false
+  },
+  {
+    "id": "20",
+    "name": "Joystick Hero",
+    "description": "Beat an arcade game.",
+    "locked_description": "Beat an arcade game.",
+    "gamerscore": 10,
+    "hidden": false
+  },
+  {
+    "id": "21",
+    "name": "Back on Track",
+    "description": "Get Andy through his last job.",
+    "locked_description": "Keep playing to reveal this achievement.",
+    "gamerscore": 15,
+    "hidden": true
+  },
+  {
+    "id": "22",
+    "name": "Sunk Without a Trace",
+    "description": "Get Kenton through his last job.",
+    "locked_description": "Keep playing to reveal this achievement.",
+    "gamerscore": 15,
+    "hidden": true
+  },
+  {
+    "id": "23",
+    "name": "Easy Rider",
+    "description": "Get Billy through his last job.",
+    "locked_description": "Keep playing to reveal this achievement.",
+    "gamerscore": 15,
+    "hidden": true
+  },
+  {
+    "id": "24",
+    "name": "Odd Company",
+    "description": "See 8 strangers' stories through to the end, all over Leonida.",
+    "locked_description": "See 8 strangers' stories through to the end, all over Leonida.",
+    "gamerscore": 30,
+    "hidden": false
+  },
+  {
+    "id": "25",
+    "name": "Market Forces",
+    "description": "Close out Randy's last job.",
+    "locked_description": "Keep playing to reveal this achievement.",
+    "gamerscore": 20,
+    "hidden": true
+  },
+  {
+    "id": "26",
+    "name": "Drop the Needle",
+    "description": "Help Tyrone wrap up his last job.",
+    "locked_description": "Keep playing to reveal this achievement.",
+    "gamerscore": 15,
+    "hidden": true
+  },
+  {
+    "id": "27",
+    "name": "Inner Peace",
+    "description": "Meditate at every spot in Leonida.",
+    "locked_description": "Meditate at every spot in Leonida.",
+    "gamerscore": 10,
+    "hidden": false
+  },
+  {
+    "id": "28",
+    "name": "Big Game",
+    "description": "Bag a rare animal for Bret.",
+    "locked_description": "Keep playing to reveal this achievement.",
+    "gamerscore": 15,
+    "hidden": true
+  },
+  {
+    "id": "29",
+    "name": "Full House",
+    "description": "Complete 3 collectible card sets.",
+    "locked_description": "Complete 3 collectible card sets.",
+    "gamerscore": 30,
+    "hidden": false
+  },
+  {
+    "id": "30",
+    "name": "Snap Happy",
+    "description": "WAiNK It at 100 different spots.",
+    "locked_description": "WAiNK It at 100 different spots.",
+    "gamerscore": 30,
+    "hidden": false
+  },
+  {
+    "id": "31",
+    "name": "To-Do List",
+    "description": "Knock out 50 challenges.",
+    "locked_description": "Knock out 50 challenges.",
+    "gamerscore": 5,
+    "hidden": false
+  },
+  {
+    "id": "32",
+    "name": "Heat Wave",
+    "description": "Shake a 4-star Wanted Level with your partner.",
+    "locked_description": "Shake a 4-star Wanted Level with your partner.",
+    "gamerscore": 20,
+    "hidden": false
+  },
+  {
+    "id": "33",
+    "name": "Shopping Spree",
+    "description": "Rob 3 shops in a row with your partner without losing the heat.",
+    "locked_description": "Rob 3 shops in a row with your partner without losing the heat.",
+    "gamerscore": 20,
+    "hidden": false
+  },
+  {
+    "id": "34",
+    "name": "Car Spotter",
+    "description": "Find 100 different vehicles.",
+    "locked_description": "Find 100 different vehicles.",
+    "gamerscore": 20,
+    "hidden": false
+  },
+  {
+    "id": "35",
+    "name": "Quick Draw",
+    "description": "Drop 5 enemies in one go with Combat Focus.",
+    "locked_description": "Drop 5 enemies in one go with Combat Focus.",
+    "gamerscore": 10,
+    "hidden": false
+  },
+  {
+    "id": "36",
+    "name": "Early Departure",
+    "description": "Leave VCIA without checking in.",
+    "locked_description": "Keep playing to reveal this achievement.",
+    "gamerscore": 10,
+    "hidden": true
+  },
+  {
+    "id": "37",
+    "name": "Armoured Up",
+    "description": "Things get toasty inside a tank.",
+    "locked_description": "Keep playing to reveal this achievement.",
+    "gamerscore": 10,
+    "hidden": true
+  },
+  {
+    "id": "38",
+    "name": "Light Fingers",
+    "description": "Rob a jewellery store without being seen.",
+    "locked_description": "Rob a jewellery store without being seen.",
+    "gamerscore": 10,
+    "hidden": false
+  },
+  {
+    "id": "39",
+    "name": "Cash Out",
+    "description": "Clean out 5 bank vaults and get away.",
+    "locked_description": "Clean out 5 bank vaults and get away.",
+    "gamerscore": 40,
+    "hidden": false
+  },
+  {
+    "id": "40",
+    "name": "Armoured Assault",
+    "description": "Rob an armoured truck and get away.",
+    "locked_description": "Rob an armoured truck and get away.",
+    "gamerscore": 10,
+    "hidden": false
+  },
+  {
+    "id": "41",
+    "name": "Grand Tour",
+    "description": "Explore every corner of Leonida.",
+    "locked_description": "Explore every corner of Leonida.",
+    "gamerscore": 20,
+    "hidden": false
+  },
+  {
+    "id": "42",
+    "name": "Gang Busters",
+    "description": "Hit an illegal operation from every gang.",
+    "locked_description": "Hit an illegal operation from every gang.",
+    "gamerscore": 20,
+    "hidden": false
+  },
+  {
+    "id": "43",
+    "name": "Sundowner",
+    "description": "Have a drink with an Ocean Beach view.",
+    "locked_description": "Keep playing to reveal this achievement.",
+    "gamerscore": 5,
+    "hidden": true
+  },
+  {
+    "id": "44",
+    "name": "Showroom Exit",
+    "description": "Leave a car showroom straight through the window.",
+    "locked_description": "Keep playing to reveal this achievement.",
+    "gamerscore": 5,
+    "hidden": true
+  },
+  {
+    "id": "45",
+    "name": "Strike!",
+    "description": "Show off your swing at the Kolt & Associates bowling alley.",
+    "locked_description": "Keep playing to reveal this achievement.",
+    "gamerscore": 5,
+    "hidden": true
+  },
+  {
+    "id": "46",
+    "name": "Crowd Pleaser",
+    "description": "Some team-ups just work.",
+    "locked_description": "Keep playing to reveal this achievement.",
+    "gamerscore": 5,
+    "hidden": true
+  },
+  {
+    "id": "47",
+    "name": "Good or Bad",
+    "description": "Your choices, good or bad.",
+    "locked_description": "Keep playing to reveal this achievement.",
+    "gamerscore": 5,
+    "hidden": true
+  },
+  {
+    "id": "48",
+    "name": "Try Again",
+    "description": "Second time lucky.",
+    "locked_description": "Keep playing to reveal this achievement.",
+    "gamerscore": 5,
+    "hidden": true
+  },
+  {
+    "id": "49",
+    "name": "Not of This World",
+    "description": "Wait, what was that?",
+    "locked_description": "Keep playing to reveal this achievement.",
+    "gamerscore": 5,
+    "hidden": true
+  },
+  {
+    "id": "50",
+    "name": "Strike Out",
+    "description": "Knock them down with a melee drive-by.",
+    "locked_description": "Keep playing to reveal this achievement.",
+    "gamerscore": 5,
+    "hidden": true
+  },
+  {
+    "id": "51",
+    "name": "Clean Money",
+    "description": "Launder $250,000 in marked bills through your contacts.",
+    "locked_description": "Launder $250,000 in marked bills through your contacts.",
+    "gamerscore": 20,
+    "hidden": false
+  },
+  {
+    "id": "52",
+    "name": "Big Spender",
+    "description": "Spend $100,000 in the shops.",
+    "locked_description": "Spend $100,000 in the shops.",
+    "gamerscore": 15,
+    "hidden": false
+  },
+  {
+    "id": "53",
+    "name": "Garage Collector",
+    "description": "Buy every garage in town.",
+    "locked_description": "Buy every garage in town.",
+    "gamerscore": 15,
+    "hidden": false
+  },
+  {
+    "id": "54",
+    "name": "Scooter Fleet",
+    "description": "List 10 vehicles on the Scooter Bros app.",
+    "locked_description": "List 10 vehicles on the Scooter Bros app.",
+    "gamerscore": 15,
+    "hidden": false
+  },
+  {
+    "id": "1000",
+    "name": "Vice Royalty",
+    "description": "You've done it all. Leonida's yours.",
+    "locked_description": "You've done it all. Leonida's yours.",
+    "gamerscore": 0,
+    "hidden": false
+  }
+]

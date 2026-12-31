@@ -1,0 +1,15 @@
+#version 460
+#extension GL_EXT_nonuniform_qualifier : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_samplerless_texture_functions : require
+layout(local_size_x = 1) in;
+layout(set = 0, binding = 0) uniform utextureBuffer whole[];
+layout(set = 0, binding = 0) uniform textureBuffer real[];
+layout(set = 1, binding = 0) readonly buffer Raw { uint w[]; } raw[];
+layout(buffer_reference, std430) buffer Out { uvec4 v; };
+layout(push_constant) uniform Push { Out to; uint kind; uint slot; int at; };
+void main() {
+    if (kind == 0) to.v = texelFetch(whole[slot], at);
+    else if (kind == 1) to.v = floatBitsToUint(texelFetch(real[slot], at));
+    else to.v = uvec4(raw[slot].w[at], raw[slot].w[at + 1], raw[slot].w[at + 2], raw[slot].w[at + 3]);
+}

@@ -1,0 +1,18 @@
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+layout(local_size_x = 64) in;
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer In { uvec4 v; };
+layout(buffer_reference, std430) buffer Out { uvec4 v; };
+layout(push_constant) uniform Push { uint64_t from; Out to; uint mask; uint kind; };
+uint mix32(uint x) { x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; return x ^ x >> 16; }
+void main() {
+    uvec4 sum = uvec4(0);
+    uint id = gl_GlobalInvocationID.x;
+    for (uint i = 0; i < 16; i++) {
+        // 0: anywhere; 1: a group's lanes beside each other, groups anywhere; 2: in a row.
+        uint at = kind == 0 ? mix32(id * 16 + i) : kind == 1 ? mix32(gl_WorkGroupID.x * 16 + i) + gl_LocalInvocationIndex : id + i * 0x10001u * 64;
+        sum += In(from + uint64_t(at & mask) * 16).v;
+    }
+    if (sum == uvec4(0x12345678)) to.v = sum;
+}

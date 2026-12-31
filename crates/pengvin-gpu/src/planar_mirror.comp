@@ -1,0 +1,326 @@
+#version 460
+#extension GL_EXT_buffer_reference2 : require
+#extension GL_EXT_shader_explicit_arithmetic_types : require
+#extension GL_EXT_samplerless_texture_functions : require
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_arithmetic : require
+
+layout(local_size_x = 32, local_size_y = 1, local_size_z = 1) in;
+
+layout(push_constant) uniform Push {
+    uint collect_stats;
+} pc;
+
+layout(binding = 0) uniform texture2D mirror_atlas;
+layout(binding = 1, r32ui) uniform writeonly uimage2D refl_out;
+
+// Per-frame multi-tile parameters written by CPU + live 3-mirror vehicle-local accumulators written by GPU.
+// Bucket 0 = Center rearview, 1 = Left side mirror, 2 = Right side mirror.
+// Exact 520-byte layout matches `FrameBuf` in `crates/pengvin-gpu/src/planar_mirror.rs`.
+layout(binding = 2, std430) buffer FrameBuf {
+    uint wl_lo;
+    uint wl_hi;
+    uint atlas_w;
+    uint atlas_h;
+    uint active_mask;
+    uint scale_lo;
+    uint scale_hi;
+    uint pad_m2;
+    vec4 mvp0_c0;
+    vec4 mvp0_c1;
+    vec4 mvp0_c2;
+    vec4 mvp0_c3;
+    vec4 mvp1_c0;
+    vec4 mvp1_c1;
+    vec4 mvp1_c2;
+    vec4 mvp1_c3;
+    vec4 mvp2_c0;
+    vec4 mvp2_c1;
+    vec4 mvp2_c2;
+    vec4 mvp2_c3;
+    vec4 tile_rect[3];
+    vec4 veh_right;
+    vec4 veh_fwd;
+    vec4 veh_up;
+    vec4 veh_pos_rel;
+    // Stats zeroed by CPU before dispatch (offset 336 bytes):
+    uint written;
+    uint oob;
+    uint pad0;
+    uint pad1;
+    // Live 3-mirror vehicle-local cluster accumulators (offset 352 bytes):
+    int b_cnt[3];
+    int b_px[3];
+    int b_py[3];
+    int b_pz[3];
+    int b_nx[3];
+    int b_ny[3];
+    int b_nz[3];
+    int b_umin[3];
+    int b_umax[3];
+    int b_vmin[3];
+    int b_vmax[3];
+    int b_su[3];
+    int b_sv[3];
+    uint pad_end[3];
+} fb;
+
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer PlanarMirrorBuf {
+    uint groups_x;
+    uint groups_y;
+    uint groups_z;
+    uint count;
+    uint flags;
+    uint wl_w;
+    uint wl_h;
+    uint pad2;
+    uint data[];
+};
+
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer ScaleBuf {
+    float value;
+    float next;
+};
+
+uint rgb9e5(vec3 c) {
+    c = clamp(c, vec3(0.0), vec3(65408.0));
+    float peak = max(uintBitsToFloat(0x37800000u), max(c.r, max(c.g, c.b)));
+    uint bias = (floatBitsToUint(peak) + 0x07804000u) & 0x7f800000u;
+    precise vec3 mantissa = c + uintBitsToFloat(bias);
+    uvec3 m = floatBitsToUint(mantissa) & 511u;
+    return m.r | (m.g << 9) | (m.b << 18) | ((bias << 4) + 0x10000000u);
+}
+
+vec3 unpackOctSnorm16(uint p) {
+    vec2 o = unpackSnorm2x16(p);
+    vec3 v = vec3(o.xy, 1.0 - abs(o.x) - abs(o.y));
+    if (v.z < 0.0) {
+        v.xy = (1.0 - abs(v.yx)) * vec2(v.x >= 0.0 ? 1.0 : -1.0, v.y >= 0.0 ? 1.0 : -1.0);
+    }
+    return normalize(v);
+}
+
+vec4 projectTile(int tile, vec3 p) {
+    if (tile == 1) {
+        return fb.mvp1_c0 * p.x + fb.mvp1_c1 * p.y + fb.mvp1_c2 * p.z + fb.mvp1_c3;
+    } else if (tile == 2) {
+        return fb.mvp2_c0 * p.x + fb.mvp2_c1 * p.y + fb.mvp2_c2 * p.z + fb.mvp2_c3;
+    }
+    return fb.mvp0_c0 * p.x + fb.mvp0_c1 * p.y + fb.mvp0_c2 * p.z + fb.mvp0_c3;
+}
+
+vec3 fetchBilinear(vec2 px, vec2 lo, vec2 hi) {
+    vec2 p = clamp(px - 0.5, lo, hi);
+    ivec2 p0 = ivec2(floor(p));
+    ivec2 p1 = min(p0 + ivec2(1), ivec2(hi));
+    vec2 f = clamp(p - vec2(p0), vec2(0.0), vec2(1.0));
+
+    vec3 c00 = max(texelFetch(mirror_atlas, p0, 0).rgb, vec3(0.0));
+    vec3 c10 = max(texelFetch(mirror_atlas, ivec2(p1.x, p0.y), 0).rgb, vec3(0.0));
+    vec3 c01 = max(texelFetch(mirror_atlas, ivec2(p0.x, p1.y), 0).rgb, vec3(0.0));
+    vec3 c11 = max(texelFetch(mirror_atlas, p1, 0).rgb, vec3(0.0));
+
+    vec3 cx0 = mix(c00, c10, f.x);
+    vec3 cx1 = mix(c01, c11, f.x);
+    return mix(cx0, cx1, f.y);
+}
+
+void main() {
+    uint64_t wl_va = packUint2x32(uvec2(fb.wl_lo, fb.wl_hi));
+    if (wl_va == 0ul) return;
+    PlanarMirrorBuf buf = PlanarMirrorBuf(wl_va);
+
+    uint idx = gl_GlobalInvocationID.x;
+    uint total = min(buf.count, 262144u);
+    if (idx >= total) return;
+
+    uint off = idx * 8u;
+    uint packed_px = buf.data[off + 0u];
+    ivec2 px = ivec2(int(packed_px & 0xffffu), int(packed_px >> 16));
+    ivec2 lit_dims = imageSize(refl_out);
+    ivec2 wl_dims = ivec2(int(buf.wl_w), int(buf.wl_h));
+    int scale_x = (wl_dims.x > 0 && abs(lit_dims.x - wl_dims.x * 2) <= 2) ? 2 : 1;
+    int scale_y = (wl_dims.y > 0 && abs(lit_dims.y - wl_dims.y * 2) <= 2) ? 2 : 1;
+    if (wl_dims.x > 0 && abs(lit_dims.x - wl_dims.x * scale_x) > 2) return;
+    if (wl_dims.y > 0 && abs(lit_dims.y - wl_dims.y * scale_y) > 2) return;
+    ivec2 base_px = ivec2(px.x * scale_x, px.y * scale_y);
+    if (base_px.x < 0 || base_px.y < 0 || base_px.x >= lit_dims.x || base_px.y >= lit_dims.y) {
+        return;
+    }
+
+    vec3 surf_n = unpackOctSnorm16(buf.data[off + 1u]);
+    vec3 origin = vec3(
+        uintBitsToFloat(buf.data[off + 2u]),
+        uintBitsToFloat(buf.data[off + 3u]),
+        uintBitsToFloat(buf.data[off + 4u])
+    );
+    vec3 ray_dir = vec3(
+        uintBitsToFloat(buf.data[off + 5u]),
+        uintBitsToFloat(buf.data[off + 6u]),
+        uintBitsToFloat(buf.data[off + 7u])
+    );
+
+    vec3 rel = origin - fb.veh_pos_rel.xyz;
+    float lx = dot(rel, fb.veh_right.xyz);
+    int b = (lx < -0.40) ? 1 : ((lx > 0.40) ? 2 : 0);
+
+    // Measure live vehicle-local 3D mirror planes + reflected angular cone (1/4 subsample,
+    // subgroup-reduced once per wave, only on the first composite pass per frame).
+    // Filter out curved mirror-rim bevel pixels so stray grazing normals never blow out frustum bounds.
+    if (pc.collect_stats != 0u) {
+        bool take_pos = false;
+        bool take_ray = false;
+        int px_q = 0, py_q = 0, pz_q = 0;
+        int nx_q = 0, ny_q = 0, nz_q = 0;
+        int iu = 0, iv = 0;
+        if ((idx & 3u) == 0u) {
+            float ny = dot(surf_n, fb.veh_fwd.xyz);
+            if (ny < -0.55) {
+                take_pos = true;
+                float ly = dot(rel, fb.veh_fwd.xyz);
+                float lz = dot(rel, fb.veh_up.xyz);
+                float nx = dot(surf_n, fb.veh_right.xyz);
+                float nz = dot(surf_n, fb.veh_up.xyz);
+                px_q = int(clamp(lx * 1024.0, -8192.0, 8192.0));
+                py_q = int(clamp(ly * 1024.0, -8192.0, 8192.0));
+                pz_q = int(clamp(lz * 1024.0, -8192.0, 8192.0));
+                nx_q = int(clamp(nx * 1024.0, -1024.0, 1024.0));
+                ny_q = int(clamp(ny * 1024.0, -1024.0, 1024.0));
+                nz_q = int(clamp(nz * 1024.0, -1024.0, 1024.0));
+
+                float rcx = -dot(ray_dir, fb.veh_right.xyz);
+                float rcy =  dot(ray_dir, fb.veh_up.xyz);
+                float rcz = -dot(ray_dir, fb.veh_fwd.xyz);
+                if (rcz > 0.40) {
+                    take_ray = true;
+                    iu = int(clamp((rcx / rcz) * 1024.0, -4096.0, 4096.0));
+                    iv = int(clamp((rcy / rcz) * 1024.0, -4096.0, 4096.0));
+                }
+            }
+        }
+        for (int k = 0; k < 3; ++k) {
+            bool mp = take_pos && (b == k);
+            int sc = subgroupAdd(mp ? 1 : 0);
+            if (sc > 0) {
+                int spx = subgroupAdd(mp ? px_q : 0);
+                int spy = subgroupAdd(mp ? py_q : 0);
+                int spz = subgroupAdd(mp ? pz_q : 0);
+                int snx = subgroupAdd(mp ? nx_q : 0);
+                int sny = subgroupAdd(mp ? ny_q : 0);
+                int snz = subgroupAdd(mp ? nz_q : 0);
+                if (subgroupElect()) {
+                    atomicAdd(fb.b_cnt[k], sc);
+                    atomicAdd(fb.b_px[k], spx);
+                    atomicAdd(fb.b_py[k], spy);
+                    atomicAdd(fb.b_pz[k], spz);
+                    atomicAdd(fb.b_nx[k], snx);
+                    atomicAdd(fb.b_ny[k], sny);
+                    atomicAdd(fb.b_nz[k], snz);
+                }
+            }
+            bool mr = take_ray && (b == k);
+            int src = subgroupAdd(mr ? 1 : 0);
+            if (src > 0) {
+                int ssu = subgroupAdd(mr ? iu : 0);
+                int ssv = subgroupAdd(mr ? iv : 0);
+                int sumin = subgroupMin(mr ? iu : 0x7fff0000);
+                int sumax = subgroupMax(mr ? iu : -0x7fff0000);
+                int svmin = subgroupMin(mr ? iv : 0x7fff0000);
+                int svmax = subgroupMax(mr ? iv : -0x7fff0000);
+                if (subgroupElect()) {
+                    atomicAdd(fb.b_su[k], ssu);
+                    atomicAdd(fb.b_sv[k], ssv);
+                    atomicMin(fb.b_umin[k], sumin);
+                    atomicMax(fb.b_umax[k], sumax);
+                    atomicMin(fb.b_vmin[k], svmin);
+                    atomicMax(fb.b_vmax[k], svmax);
+                }
+            }
+        }
+    }
+
+    int fallback_b = (fb.active_mask != 0u) ? min(findLSB(fb.active_mask), 2) : 0;
+    int sample_b = ((fb.active_mask & (1u << uint(b))) != 0u) ? b : fallback_b;
+    vec3 p_hit = origin + ray_dir * 120.0;
+    vec4 clip = projectTile(sample_b, p_hit);
+
+    if (clip.w <= 0.05) {
+        return;
+    }
+
+    vec2 ndc = clamp(clip.xy / clip.w, vec2(-0.996), vec2(0.996));
+
+    vec4 rect = fb.tile_rect[sample_b];
+    vec2 m_px = vec2(
+        rect.x + (ndc.x * 0.5 + 0.5) * rect.z,
+        rect.y + (0.5 - ndc.y * 0.5) * rect.w
+    );
+
+    vec2 max_dim = vec2(float(fb.atlas_w) - 1.0, float(fb.atlas_h) - 1.0);
+    vec2 lo = clamp(rect.xy + vec2(0.5), vec2(0.0), max_dim);
+    vec2 hi = clamp(rect.xy + rect.zw - vec2(1.5), lo, max_dim);
+
+    // 4-tap RGSS supersampling resolve matched to each pixel's exact atlas-texel footprint
+    // (zero cross-pixel blur; eliminates sub-pixel edge shimmering on >1:1 supersampled tiles).
+    vec3 col;
+    vec3 t_r = cross(ray_dir, fb.veh_up.xyz);
+    float tr_len2 = dot(t_r, t_r);
+    if (tr_len2 > 1e-6) {
+        t_r *= inversesqrt(tr_len2);
+        vec3 t_u = normalize(cross(t_r, ray_dir));
+        float step_m = 120.0 * (1.04 / float(max(lit_dims.y, 1)));
+        vec4 cr = projectTile(sample_b, p_hit + t_r * step_m);
+        vec4 cu = projectTile(sample_b, p_hit + t_u * step_m);
+        if (cr.w > 0.05 && cu.w > 0.05) {
+            vec2 ndc_r = clamp(cr.xy / cr.w, vec2(-0.996), vec2(0.996));
+            vec2 ndc_u = clamp(cu.xy / cu.w, vec2(-0.996), vec2(0.996));
+            vec2 px_r = vec2(rect.x + (ndc_r.x * 0.5 + 0.5) * rect.z, rect.y + (0.5 - ndc_r.y * 0.5) * rect.w);
+            vec2 px_u = vec2(rect.x + (ndc_u.x * 0.5 + 0.5) * rect.z, rect.y + (0.5 - ndc_u.y * 0.5) * rect.w);
+            vec2 dx = px_r - m_px;
+            vec2 dy = px_u - m_px;
+            float lx = length(dx);
+            float ly = length(dy);
+            if (max(lx, ly) > 1.05) {
+                if (lx > 2.0) dx *= (2.0 / lx);
+                if (ly > 2.0) dy *= (2.0 / ly);
+                col = 0.25 * (
+                    fetchBilinear(m_px + 0.375 * dx + 0.125 * dy, lo, hi) +
+                    fetchBilinear(m_px - 0.375 * dx - 0.125 * dy, lo, hi) +
+                    fetchBilinear(m_px - 0.125 * dx + 0.375 * dy, lo, hi) +
+                    fetchBilinear(m_px + 0.125 * dx - 0.375 * dy, lo, hi)
+                );
+            } else {
+                col = fetchBilinear(m_px, lo, hi);
+            }
+        } else {
+            col = fetchBilinear(m_px, lo, hi);
+        }
+    } else {
+        col = fetchBilinear(m_px, lo, hi);
+    }
+    if (any(isnan(col)) || any(isinf(col))) {
+        return;
+    }
+
+    float s = 1.0;
+    uint64_t scale_va = packUint2x32(uvec2(fb.scale_lo, fb.scale_hi));
+    if (scale_va != 0ul) {
+        ScaleBuf sb = ScaleBuf(scale_va);
+        float sv = sb.value * sb.next;
+        if (sv > 0.0 && sv < 1e30) {
+            s = sv;
+        }
+    }
+
+    uint packed = rgb9e5(col * s);
+    // Write directly into Resolve(Opaque) slot 17 (RGB9E5, AFTER sr_denoising and BEFORE PBR composite)
+    // so mirrors have zero denoiser blur/haze while keeping native Fresnel, tint, dirt, glare, and cast shadows.
+    for (int dy = 0; dy < scale_y; ++dy) {
+        for (int dx = 0; dx < scale_x; ++dx) {
+            ivec2 q = base_px + ivec2(dx, dy);
+            if (q.x < lit_dims.x && q.y < lit_dims.y) {
+                imageStore(refl_out, q, uvec4(packed));
+            }
+        }
+    }
+}

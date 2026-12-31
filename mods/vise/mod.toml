@@ -1,0 +1,8 @@
+name = "VISE"
+version = "1.2.0-pengvin.2"
+author = "letilav0"
+description = "VI Script Extender native host with Luau runtime, HUD/UI bridge, plugin loader, and optional DevBridge/MCP debugging for the title."
+library = "libvise.so"
+enabled = false
+# No network: WingVIn updates VISE itself, and the debug server for developers stays shut.
+network = false

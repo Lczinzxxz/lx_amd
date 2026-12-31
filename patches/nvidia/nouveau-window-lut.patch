@@ -1,0 +1,77 @@
+Subject: [PATCH] drm/nouveau/kms: defer window LUT disable until the image update
+Author: Solom Tamawy
+Date: Sat, 3 Oct 2026 17:41:52 -0700
+Link: https://lists.openwall.net/linux-kernel/2026/10/04/9
+Fixes: ebf8ca6b3d6d ("drm/nouveau/kms/nv50-: disable input lut harder")
+Assisted-by: LLM
+
+Backport of the proposed upstream change. An intermediate disable update
+for another head can leave an integer image active without its required
+input LUT. Defer that clear until the replacement image is programmed.
+
+diff --git a/drivers/gpu/drm/nouveau/dispnv50/disp.c b/drivers/gpu/drm/nouveau/dispnv50/disp.c
+index 7634147c01ac..7669deb7a7ac 100644
+--- a/drivers/gpu/drm/nouveau/dispnv50/disp.c
++++ b/drivers/gpu/drm/nouveau/dispnv50/disp.c
+@@ -2351,7 +2351,7 @@ nv50_disp_atomic_commit_tail(struct drm_atomic_commit *state)
+ 		    (!asyw->clr.mask || atom->flush_disable))
+ 			continue;
+
+-		nv50_wndw_flush_set(wndw, interlock, asyw);
++		nv50_wndw_flush_set(wndw, interlock, atom->flush_disable, asyw);
+ 	}
+
+ 	/* Flush update. */
+diff --git a/drivers/gpu/drm/nouveau/dispnv50/wndw.c b/drivers/gpu/drm/nouveau/dispnv50/wndw.c
+index 74eb1dfcc043..ac59219e162a 100644
+--- a/drivers/gpu/drm/nouveau/dispnv50/wndw.c
++++ b/drivers/gpu/drm/nouveau/dispnv50/wndw.c
+@@ -137,6 +137,14 @@ nv50_wndw_flush_clr(struct nv50_wndw *wndw, u32 *interlock, bool flush,
+ 	union nv50_wndw_atom_mask clr = {
+ 		.mask = asyw->clr.mask & ~(flush ? 0 : asyw->set.mask),
+ 	};
++
++	/* A different head can require a separate disable update while this
++	 * window only changes format. Keep its LUT enabled for the old image
++	 * until the new image is programmed: integer formats require an ILUT.
++	 */
++	if (flush && !clr.image && asyw->set.image)
++		clr.xlut = false;
++
+ 	if (clr.sema ) wndw->func-> sema_clr(wndw);
+ 	if (clr.ntfy ) wndw->func-> ntfy_clr(wndw);
+ 	if (clr.xlut ) wndw->func-> xlut_clr(wndw);
+@@ -147,7 +155,7 @@ nv50_wndw_flush_clr(struct nv50_wndw *wndw, u32 *interlock, bool flush,
+ }
+
+ void
+-nv50_wndw_flush_set(struct nv50_wndw *wndw, u32 *interlock,
++nv50_wndw_flush_set(struct nv50_wndw *wndw, u32 *interlock, bool flush,
+ 		    struct nv50_wndw_atom *asyw)
+ {
+ 	if (interlock[NV50_DISP_INTERLOCK_CORE]) {
+@@ -157,6 +165,9 @@ nv50_wndw_flush_set(struct nv50_wndw *wndw, u32 *interlock,
+
+ 	if (asyw->set.sema ) wndw->func->sema_set (wndw, asyw);
+ 	if (asyw->set.ntfy ) wndw->func->ntfy_set (wndw, asyw);
++	/* Apply a deferred LUT disable together with the new image. */
++	if (flush && asyw->clr.xlut && !asyw->clr.image && asyw->set.image)
++		wndw->func->xlut_clr(wndw);
+ 	if (asyw->set.image) wndw->func->image_set(wndw, asyw);
+
+ 	if (asyw->set.xlut ) {
+diff --git a/drivers/gpu/drm/nouveau/dispnv50/wndw.h b/drivers/gpu/drm/nouveau/dispnv50/wndw.h
+index 7bd8bcc199db..b0b1b10cf782 100644
+--- a/drivers/gpu/drm/nouveau/dispnv50/wndw.h
++++ b/drivers/gpu/drm/nouveau/dispnv50/wndw.h
+@@ -40,8 +40,8 @@ int nv50_wndw_new_(const struct nv50_wndw_func *, struct drm_device *,
+ 		   const u32 *format, u32 heads,
+ 		   enum nv50_disp_interlock_type, u32 interlock_data,
+ 		   struct nv50_wndw **);
+-void nv50_wndw_flush_set(struct nv50_wndw *, u32 *interlock,
+-			 struct nv50_wndw_atom *);
++void nv50_wndw_flush_set(struct nv50_wndw *wndw, u32 *interlock, bool flush,
++			 struct nv50_wndw_atom *asyw);
+ void nv50_wndw_flush_clr(struct nv50_wndw *, u32 *interlock, bool flush,
+ 			 struct nv50_wndw_atom *);
+ void nv50_wndw_ntfy_enable(struct nv50_wndw *, struct nv50_wndw_atom *);

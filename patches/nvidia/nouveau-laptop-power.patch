@@ -1,0 +1,573 @@
+diff --git a/drivers/gpu/drm/nouveau/include/nvkm/subdev/gsp.h b/drivers/gpu/drm/nouveau/include/nvkm/subdev/gsp.h
+index 5d7f86d..7e64125 100644
+--- a/drivers/gpu/drm/nouveau/include/nvkm/subdev/gsp.h
++++ b/drivers/gpu/drm/nouveau/include/nvkm/subdev/gsp.h
+@@ -21,6 +21,34 @@ struct nvkm_gsp_perf_sample {
+ 	s32 pstate;
+ };
+ 
++/* What the card itself says about its power. */
++struct nvkm_gsp_power_card {
++	u32 min_mw;
++	u32 rated_mw;
++	u32 most_mw;
++	u32 bound_mw;	/* the most that a laptop may ask for, as the card gives it */
++	u32 ctgp_mw;	/* the same, or the rated power if the card names nothing usable */
++	u32 asked_mw;
++	u32 enforced_mw;
++	bool mains;
++	u8 policy;
++};
++
++/* What the laptop's firmware asks for. */
++struct nvkm_gsp_power_table {
++	u8 version;
++	s32 offset_mw;
++	s32 boost_mw;	/* of Dynamic Boost, which nothing here uses */
++};
++
++struct nvkm_gsp_power_state {
++	struct nvkm_gsp_power_card card;
++	struct nvkm_gsp_power_table table;
++	int mains;
++	int battery;
++	u32 allowed_mw;
++};
++
+ struct nvkm_gsp_mem {
+ 	struct device *dev;
+ 	size_t size;
+@@ -223,6 +251,12 @@ struct nvkm_gsp {
+ 		bool off;
+ 	} perf;
+ 
++	struct nvkm_gsp_power {
++		bool known;	/* the firmware is one whose power commands were checked */
++		bool mobile;	/* the card is one for laptops */
++		u8 policy;	/* the one that the card has answered for, if any */
++	} power;
++
+ 	/* Internal GSP-RM control handles. */
+ 	struct {
+ 		struct nvkm_gsp_client {
+@@ -533,6 +567,7 @@ nvkm_gsp_event_dtor(struct nvkm_gsp_event *event)
+ bool nvkm_gsp_perf_present(struct nvkm_gsp *gsp);
+ int nvkm_gsp_perf_read(struct nvkm_gsp *gsp, struct nvkm_gsp_perf_sample *sample);
+ int nvkm_gsp_perf_boost(struct nvkm_gsp *gsp);
++int nvkm_gsp_power_get(struct nvkm_gsp *gsp, struct nvkm_gsp_power_state *state);
+ int nvkm_gsp_intr_stall(struct nvkm_gsp *, enum nvkm_subdev_type, int);
+ int nvkm_gsp_intr_nonstall(struct nvkm_gsp *, enum nvkm_subdev_type, int);
+ 
+diff --git a/drivers/gpu/drm/nouveau/nouveau_hwmon.c b/drivers/gpu/drm/nouveau/nouveau_hwmon.c
+index 45cf7c5..6d5783f 100644
+--- a/drivers/gpu/drm/nouveau/nouveau_hwmon.c
++++ b/drivers/gpu/drm/nouveau/nouveau_hwmon.c
+@@ -307,10 +307,49 @@ static SENSOR_DEVICE_ATTR(gpu_throttle_reasons, 0444, nouveau_device_show_perf,
+ 			  NOUVEAU_PERF_THROTTLE);
+ static SENSOR_DEVICE_ATTR(gpu_pstate, 0444, nouveau_device_show_perf, NULL, NOUVEAU_PERF_STATE);
+ 
++/* Every read asks the laptop's firmware and the card's, so it is left to root. */
++static ssize_t
++gpu_power_limit_mw_show(struct device *d, struct device_attribute *a, char *buf)
++{
++	static const char * const battery[] = {
++		[POWER_SUPPLY_STATUS_UNKNOWN] = "unknown",
++		[POWER_SUPPLY_STATUS_CHARGING] = "charging",
++		[POWER_SUPPLY_STATUS_DISCHARGING] = "discharging",
++		[POWER_SUPPLY_STATUS_NOT_CHARGING] = "idle",
++		[POWER_SUPPLY_STATUS_FULL] = "full",
++	};
++	struct nouveau_drm *drm = dev_get_drvdata(d);
++	struct nvkm_gsp *gsp = nvxx_device(drm)->gsp;
++	struct nvkm_gsp_power_state state;
++	int ret;
++
++	/* A card that has nothing to show is not worth waking up. */
++	if (!gsp->power.known || !gsp->power.mobile)
++		return -ENODEV;
++
++	ret = pm_runtime_get_sync(d);
++	if (ret < 0 && ret != -EACCES) {
++		pm_runtime_put_autosuspend(d);
++		return ret;
++	}
++	ret = nvkm_gsp_power_get(gsp, &state);
++	pm_runtime_put_autosuspend(d);
++	if (ret)
++		return ret;
++
++	return sysfs_emit(buf, "proposed_mw=%u enforced_mw=%u asked_mw=%u ac=%d card_ac=%d battery=%s min_mw=%u rated_mw=%u bound_mw=%u most_mw=%u policy=%u table=%#x offset_mw=%d boost_mw=%d\n",
++			  state.allowed_mw, state.card.enforced_mw, state.card.asked_mw, state.mains, state.card.mains,
++			  state.battery >= 0 && state.battery < ARRAY_SIZE(battery) ? battery[state.battery] : "none",
++			  state.card.min_mw, state.card.rated_mw, state.card.bound_mw, state.card.most_mw,
++			  state.card.policy, state.table.version, state.table.offset_mw, state.table.boost_mw);
++}
++static DEVICE_ATTR_ADMIN_RO(gpu_power_limit_mw);
++
+ static struct attribute *nouveau_device_perf_attrs[] = {
+ 	&sensor_dev_attr_gpu_busy_percent.dev_attr.attr,
+ 	&sensor_dev_attr_gpu_throttle_reasons.dev_attr.attr,
+ 	&sensor_dev_attr_gpu_pstate.dev_attr.attr,
++	&dev_attr_gpu_power_limit_mw.attr,
+ 	NULL
+ };
+ static const struct attribute_group nouveau_device_perf_group = {
+diff --git a/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/Kbuild b/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/Kbuild
+index e9c948b..6af4b98 100644
+--- a/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/Kbuild
++++ b/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/Kbuild
+@@ -1,6 +1,7 @@
+ # SPDX-License-Identifier: MIT
+ nvkm-y += nvkm/subdev/gsp/base.o
+ nvkm-y += nvkm/subdev/gsp/fwsec.o
++nvkm-y += nvkm/subdev/gsp/power.o
+ 
+ nvkm-y += nvkm/subdev/gsp/gv100.o
+ nvkm-y += nvkm/subdev/gsp/tu102.o
+diff --git a/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/base.c b/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/base.c
+index 9ae9a89..9c459c6 100644
+--- a/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/base.c
++++ b/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/base.c
+@@ -292,6 +292,7 @@ nvkm_gsp_new_(const struct nvkm_gsp_fwif *fwif, struct nvkm_device *device,
+ 		gsp->rm->gpu = fwif->func->rm.gpu;
+ 		gsp->rm->wpr = fwif->rm->wpr;
+ 		gsp->rm->api = fwif->rm->api;
++		gsp->power.known = !strcmp(fwif->ver, "570.144") || !strcmp(fwif->ver, "580.196.11");
+ 	}
+ 
+ 	return nvkm_falcon_ctor(gsp->func->flcn, &gsp->subdev, gsp->subdev.name, 0x110000,
+diff --git a/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/power.c b/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/power.c
+new file mode 100644
+index 0000000..82163e4
+--- /dev/null
++++ b/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/power.c
+@@ -0,0 +1,177 @@
++/* SPDX-License-Identifier: MIT */
++/*
++ * Power limits of laptops. The laptop's firmware says how far from its rated power the card may go, and changes that
++ * with the fan profile and the charger. The card itself starts as if it ran on battery, and stays at its rated power
++ * until a driver tells it about the charger and asks for more. This only reads both sides and changes neither.
++ */
++#include "priv.h"
++
++#include <linux/acpi.h>
++#include <linux/power_supply.h>
++#include <linux/unaligned.h>
++
++struct nvkm_gsp_power_supplies {
++	int mains;
++	int battery;
++};
++
++#ifdef CONFIG_ACPI
++#define NPCF_PATH "\\_SB.NPCF"
++#define NPCF_REVISION 0x0200
++#define NPCF_STATIC 1
++#define NPCF_DYNAMIC 2
++#define NPCF_UNIT_MW 125
++#define NPCF_HEADER 5
++#define NPCF_COMMON 16
++#define NPCF_ENTRY 28
++#define NPCF_ENTRIES 8
++
++static const guid_t npcf_guid =
++	GUID_INIT(0x36b49710, 0x2483, 0x11e7, 0x95, 0x98, 0x08, 0x00, 0x20, 0x0c, 0x9a, 0x66);
++
++static union acpi_object *
++nvkm_gsp_power_npcf(acpi_handle handle, u64 function, u8 *in, u32 size)
++{
++	union acpi_object arg = {
++		.buffer.type = ACPI_TYPE_BUFFER,
++		.buffer.length = size,
++		.buffer.pointer = in,
++	};
++
++	return acpi_evaluate_dsm_typed(handle, &npcf_guid, NPCF_REVISION, function, &arg, ACPI_TYPE_BUFFER);
++}
++
++/* The version of the table with the controllers, which a request for their parameters has to name. */
++static int
++nvkm_gsp_power_npcf_version(acpi_handle handle)
++{
++	u8 in[255] = {}, sum = 0;
++	union acpi_object *obj;
++	const u8 *data;
++	int ret = -EINVAL;
++
++	obj = nvkm_gsp_power_npcf(handle, NPCF_STATIC, in, sizeof(in));
++	if (!obj)
++		return -EIO;
++
++	data = obj->buffer.pointer;
++	for (u32 i = 0; i < obj->buffer.length; i++)
++		sum += data[i];
++	if (obj->buffer.length > 8 && !sum && data[0] == 0x20 && data[1] == 3 && data[2] == 1 &&
++	    data[4] >= 0x20 && data[4] <= 0x25)
++		ret = data[4];
++	ACPI_FREE(obj);
++	return ret;
++}
++
++/* How far from its rated power the laptop lets the card go right now. It is negative where it asks for less. */
++static int
++nvkm_gsp_power_table(struct nvkm_gsp_power_table *table)
++{
++	u8 in[NPCF_HEADER + NPCF_COMMON + NPCF_ENTRY * NPCF_ENTRIES] = {};
++	union acpi_object *obj;
++	acpi_handle handle;
++	const u8 *data;
++	int ret;
++
++	if (ACPI_FAILURE(acpi_get_handle(NULL, NPCF_PATH, &handle)) ||
++	    !acpi_check_dsm(handle, &npcf_guid, NPCF_REVISION, BIT(NPCF_STATIC) | BIT(NPCF_DYNAMIC)))
++		return -ENODEV;
++
++	ret = nvkm_gsp_power_npcf_version(handle);
++	if (ret < 0)
++		return ret;
++
++	in[0] = ret;
++	in[1] = NPCF_HEADER;
++	in[2] = NPCF_COMMON;
++	in[3] = NPCF_ENTRY;
++	obj = nvkm_gsp_power_npcf(handle, NPCF_DYNAMIC, in, sizeof(in));
++	if (!obj)
++		return -EIO;
++
++	data = obj->buffer.pointer;
++	if (obj->buffer.length < NPCF_HEADER + NPCF_COMMON || memcmp(data, in, 4) || !data[4] ||
++	    obj->buffer.length < NPCF_HEADER + NPCF_COMMON + data[4] * NPCF_ENTRY) {
++		ret = -EINVAL;
++	} else {
++		table->version = data[0];
++		table->offset_mw = (s16)get_unaligned_le16(data + NPCF_HEADER) * NPCF_UNIT_MW;
++		data += NPCF_HEADER + NPCF_COMMON;
++		table->boost_mw = (s16)get_unaligned_le16(data + 8) * NPCF_UNIT_MW;
++		ret = 0;
++	}
++	ACPI_FREE(obj);
++	return ret;
++}
++
++static int
++nvkm_gsp_power_supply_look(struct power_supply *psy, void *data)
++{
++	struct nvkm_gsp_power_supplies *found = data;
++	union power_supply_propval value;
++
++	if (psy->desc->type != POWER_SUPPLY_TYPE_MAINS && psy->desc->type != POWER_SUPPLY_TYPE_BATTERY)
++		return 0;
++	if (!power_supply_get_property(psy, POWER_SUPPLY_PROP_SCOPE, &value) &&
++	    value.intval == POWER_SUPPLY_SCOPE_DEVICE)
++		return 0;
++
++	if (psy->desc->type == POWER_SUPPLY_TYPE_MAINS) {
++		if (!power_supply_get_property(psy, POWER_SUPPLY_PROP_ONLINE, &value))
++			found->mains = found->mains > 0 || value.intval;
++	} else if (found->battery != POWER_SUPPLY_STATUS_DISCHARGING &&
++		   !power_supply_get_property(psy, POWER_SUPPLY_PROP_STATUS, &value)) {
++		found->battery = value.intval;
++	}
++	return 0;
++}
++
++static void
++nvkm_gsp_power_look(struct nvkm_gsp_power_supplies *found)
++{
++	*found = (struct nvkm_gsp_power_supplies) { .mains = -ENODEV, .battery = -ENODEV };
++	power_supply_for_each_psy(found, nvkm_gsp_power_supply_look);
++}
++#else
++static int nvkm_gsp_power_table(struct nvkm_gsp_power_table *table) { return -ENODEV; }
++
++static void
++nvkm_gsp_power_look(struct nvkm_gsp_power_supplies *found)
++{
++	*found = (struct nvkm_gsp_power_supplies) { .mains = -ENODEV, .battery = -ENODEV };
++}
++#endif
++
++/* The most that the laptop lets the card hold. Going above the rated power takes a charger. */
++static u32
++nvkm_gsp_power_allowed(const struct nvkm_gsp_power_card *card, s32 offset_mw, bool mains)
++{
++	const u32 limit_mw = clamp((s32)card->rated_mw + offset_mw, (s32)card->min_mw, (s32)card->ctgp_mw);
++
++	return mains ? limit_mw : min(limit_mw, card->rated_mw);
++}
++
++int
++nvkm_gsp_power_get(struct nvkm_gsp *gsp, struct nvkm_gsp_power_state *state)
++{
++	struct nvkm_gsp_power_supplies found;
++	int ret;
++
++	/* A desktop card in an external case does not follow the table of the laptop that it is plugged into. */
++	if (!gsp->running || !gsp->power.known || !gsp->power.mobile ||
++	    dev_is_removable(gsp->subdev.device->dev) || !gsp->rm->api->perf || !gsp->rm->api->perf->power_card)
++		return -ENODEV;
++
++	ret = nvkm_gsp_power_table(&state->table);
++	if (!ret)
++		ret = gsp->rm->api->perf->power_card(gsp, &state->card);
++	if (ret)
++		return ret;
++
++	nvkm_gsp_power_look(&found);
++	state->mains = found.mains;
++	state->battery = found.battery;
++	state->allowed_mw = nvkm_gsp_power_allowed(&state->card, state->table.offset_mw, found.mains > 0);
++	return 0;
++}
+diff --git a/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r570/gsp.c b/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r570/gsp.c
+index 46c47ea..14872a2 100644
+--- a/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r570/gsp.c
++++ b/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r570/gsp.c
+@@ -111,6 +111,7 @@ r570_gsp_get_static_info(struct nvkm_gsp *gsp)
+ 
+ 	gsp->bar.rm_bar1_pdb = rpc->bar1PdeBase;
+ 	gsp->bar.rm_bar2_pdb = rpc->bar2PdeBase;
++	gsp->power.mobile = rpc->bIsMobile;
+ 
+ 	r535_gsp_get_static_info_fb(gsp, &rpc->fbRegionInfoParams);
+ 
+diff --git a/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r570/nvrm/perf.h b/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r570/nvrm/perf.h
+index 0b2ab26..4ba4674 100644
+--- a/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r570/nvrm/perf.h
++++ b/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r570/nvrm/perf.h
+@@ -247,4 +247,17 @@ typedef struct NV2080_CTRL_INTERNAL_PERF_BOOST_SET_PARAMS_2X {
+ #define NV2080_CTRL_PERF_BOOST_FLAGS_CMD_CLEAR        (0x00000000)
+ #define NV2080_CTRL_PERF_BOOST_FLAGS_CMD_BOOST_1LEVEL (0x00000001)
+ #define NV2080_CTRL_PERF_BOOST_FLAGS_CMD_BOOST_TO_MAX (0x00000002)
++
++#define NV2080_CTRL_PERF_POWER_SOURCE_AC      (0x00000000)
++#define NV2080_CTRL_PERF_POWER_SOURCE_BATTERY (0x00000001)
++
++typedef struct NV2080_CTRL_PERF_POWERSTATE_PARAMS {
++    NvU32 powerState;
++} NV2080_CTRL_PERF_POWERSTATE_PARAMS;
++
++#define NV2080_CTRL_CMD_PERF_GET_POWERSTATE (0x2080205a)
++
++typedef struct NV2080_CTRL_PERF_GET_POWERSTATE_PARAMS {
++    NV2080_CTRL_PERF_POWERSTATE_PARAMS powerStateInfo;
++} NV2080_CTRL_PERF_GET_POWERSTATE_PARAMS;
+ #endif
+diff --git a/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r570/perf.c b/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r570/perf.c
+index 4cf2207..8323bd2 100644
+--- a/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r570/perf.c
++++ b/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r570/perf.c
+@@ -178,6 +178,195 @@ r570_perf_boost(struct nvkm_gsp *gsp, u32 seconds)
+ 	return nvkm_gsp_rm_ctrl_wr(subdevice, ctrl);
+ }
+ 
++/*
++ * The headers of 570.144 leave these commands out. Their numbers and sizes are those of its firmware, and their fields
++ * are those that nvidia-powerd and libnvidia-ml use. Firmware with other sizes refuses them.
++ */
++#define R570_PMGR_LIMIT_INPUT_GET  0x2080a61d
++#define R570_PMGR_LIMIT_OUTPUT_GET 0x2080a61f
++#define R570_PMGR_CLIENT_POLICIES  0x2080a630
++
++#define R570_PMGR_CLIENT_DEFAULT 0xfe
++#define R570_PMGR_MOST_MW        600000
++
++struct r570_pmgr_limit_input {
++	u8 policy;
++	u8 client;
++	u8 pad[2];
++	u32 limit_mw;
++	u32 flags;
++};
++static_assert(sizeof(struct r570_pmgr_limit_input) == 12);
++
++struct r570_pmgr_limit_output {
++	u8 policy;
++	u8 pad[3];
++	u32 limit_mw;
++};
++static_assert(sizeof(struct r570_pmgr_limit_output) == 8);
++
++struct r570_pmgr_client_policies {
++	u32 unknown;
++	u32 mask;
++	struct {
++		u8 unknown[2];
++		u8 type;	/* 0 is the power of the whole card */
++		u8 pad;
++		u32 min_mw;
++		u32 rated_mw;
++		u32 max_mw;
++		u32 unknown1[4];
++		u32 ctgp_mw;
++	} policy[32];
++};
++static_assert(sizeof(struct r570_pmgr_client_policies) == 1160);
++
++/* Sends @params and returns the reply, or an error with nothing left to free. */
++static void *
++r570_power_read(struct nvkm_gsp *gsp, void *params, u32 size)
++{
++	struct nvkm_gsp_object *subdevice = &gsp->internal.device.subdevice;
++	int ret;
++
++	if (IS_ERR(params))
++		return params;
++
++	ret = nvkm_gsp_rm_ctrl_push(subdevice, &params, size);
++	if (!ret && !params)
++		ret = -EIO;
++	if (ret) {
++		nvkm_gsp_rm_ctrl_done(subdevice, params);
++		return ERR_PTR(ret);
++	}
++	return params;
++}
++
++/* What the card was asked to hold. */
++static int
++r570_power_asked(struct nvkm_gsp *gsp, u8 policy, u32 *limit_mw)
++{
++	struct nvkm_gsp_object *subdevice = &gsp->internal.device.subdevice;
++	struct r570_pmgr_limit_input *input;
++
++	input = nvkm_gsp_rm_ctrl_get(subdevice, R570_PMGR_LIMIT_INPUT_GET, sizeof(*input));
++	if (!IS_ERR(input)) {
++		input->policy = policy;
++		input->client = R570_PMGR_CLIENT_DEFAULT;
++	}
++	input = r570_power_read(gsp, input, sizeof(*input));
++	if (IS_ERR(input))
++		return PTR_ERR(input);
++
++	*limit_mw = input->limit_mw;
++	nvkm_gsp_rm_ctrl_done(subdevice, input);
++	return 0;
++}
++
++/* What the card holds. */
++static int
++r570_power_enforced(struct nvkm_gsp *gsp, u8 policy, u32 *limit_mw)
++{
++	struct nvkm_gsp_object *subdevice = &gsp->internal.device.subdevice;
++	struct r570_pmgr_limit_output *output;
++
++	output = nvkm_gsp_rm_ctrl_get(subdevice, R570_PMGR_LIMIT_OUTPUT_GET, sizeof(*output));
++	if (!IS_ERR(output))
++		output->policy = policy;
++	output = r570_power_read(gsp, output, sizeof(*output));
++	if (IS_ERR(output))
++		return PTR_ERR(output);
++
++	*limit_mw = output->limit_mw;
++	nvkm_gsp_rm_ctrl_done(subdevice, output);
++	return 0;
++}
++
++/* Whether the card runs as with a charger. */
++static int
++r570_power_mains(struct nvkm_gsp *gsp, bool *mains)
++{
++	struct nvkm_gsp_object *subdevice = &gsp->internal.device.subdevice;
++	NV2080_CTRL_PERF_GET_POWERSTATE_PARAMS *ctrl;
++
++	ctrl = r570_power_read(gsp, nvkm_gsp_rm_ctrl_get(subdevice, NV2080_CTRL_CMD_PERF_GET_POWERSTATE,
++							 sizeof(*ctrl)), sizeof(*ctrl));
++	if (IS_ERR(ctrl))
++		return PTR_ERR(ctrl);
++
++	*mains = ctrl->powerStateInfo.powerState == NV2080_CTRL_PERF_POWER_SOURCE_AC;
++	nvkm_gsp_rm_ctrl_done(subdevice, ctrl);
++	return 0;
++}
++
++/* Only reads. There is an error if anything about the limits does not add up. */
++static int
++r570_power_card(struct nvkm_gsp *gsp, struct nvkm_gsp_power_card *card)
++{
++	/*
++	 * The order in which nvidia-powerd looks for the policy of the whole card. The one that worked before comes
++	 * first, as every policy that the card does not have ends up as an error in the log.
++	 */
++	const u8 policies[] = { READ_ONCE(gsp->power.policy), 0x01, 0x08, 0x03 };
++	struct nvkm_gsp_object *subdevice = &gsp->internal.device.subdevice;
++	struct r570_pmgr_client_policies *info;
++	struct nvkm_gsp_power_card found = {};
++	int ret;
++
++	info = r570_power_read(gsp, nvkm_gsp_rm_ctrl_get(subdevice, R570_PMGR_CLIENT_POLICIES, sizeof(*info)),
++			       sizeof(*info));
++	if (IS_ERR(info))
++		return PTR_ERR(info);
++
++	for (u32 i = 0; i < ARRAY_SIZE(info->policy); i++) {
++		if (!(info->mask & BIT(i)) || info->policy[i].type)
++			continue;
++
++		found.min_mw = info->policy[i].min_mw;
++		found.rated_mw = info->policy[i].rated_mw;
++		found.most_mw = info->policy[i].max_mw;
++		found.bound_mw = info->policy[i].ctgp_mw;
++		break;
++	}
++	nvkm_gsp_rm_ctrl_done(subdevice, info);
++
++	if (!found.min_mw || found.min_mw > found.rated_mw || found.rated_mw > found.most_mw ||
++	    found.most_mw > R570_PMGR_MOST_MW)
++		return -ENODEV;
++
++	/*
++	 * nvidia-powerd takes the card's maximum where the card names no bound for what the laptop may ask for. That
++	 * maximum is not meant to be held for long, so such a card counts as bound to its rated power here.
++	 */
++	found.ctgp_mw = found.bound_mw;
++	if (found.ctgp_mw < found.rated_mw || found.ctgp_mw > found.most_mw)
++		found.ctgp_mw = found.rated_mw;
++
++	for (u32 i = 0; i < ARRAY_SIZE(policies) && !found.policy; i++) {
++		if (!policies[i])
++			continue;
++
++		ret = r570_power_asked(gsp, policies[i], &found.asked_mw);
++		if (!ret)
++			ret = r570_power_enforced(gsp, policies[i], &found.enforced_mw);
++		if (ret == -ETIMEDOUT)
++			return ret;
++		if (ret || found.asked_mw < found.min_mw || found.asked_mw > found.most_mw ||
++		    found.enforced_mw < found.min_mw || found.enforced_mw > found.most_mw)
++			continue;
++		found.policy = policies[i];
++	}
++	if (!found.policy)
++		return -ENODEV;
++	WRITE_ONCE(gsp->power.policy, found.policy);
++
++	ret = r570_power_mains(gsp, &found.mains);
++	if (ret)
++		return ret;
++
++	*card = found;
++	return 0;
++}
++
+ const struct nvkm_rm_api_perf
+ r570_perf = {
+ 	.start = r570_perf_start,
+@@ -185,4 +374,5 @@ r570_perf = {
+ 	.poll = r570_perf_poll,
+ 	.read = r570_perf_read,
+ 	.boost = r570_perf_boost,
++	.power_card = r570_power_card,
+ };
+diff --git a/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/rm.h b/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/rm.h
+index 56e2a0a..74bb1f6 100644
+--- a/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/rm.h
++++ b/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/rm.h
+@@ -152,6 +152,7 @@ struct nvkm_rm_api {
+ 		int (*poll)(struct nvkm_gsp *gsp, bool on);
+ 		void (*read)(struct nvkm_gsp *gsp, struct nvkm_gsp_perf_sample *sample);
+ 		int (*boost)(struct nvkm_gsp *gsp, u32 seconds);
++		int (*power_card)(struct nvkm_gsp *gsp, struct nvkm_gsp_power_card *card);
+ 	} *perf;
+ };
+ 

@@ -1,0 +1,27 @@
+# Villain Wear: pieces that show nudity when worn without anything under them (made by tools/cards-nudity-scan.py
+# from the card pictures; owner 12-17). The modesty guard covers that area at once; Random never picks them.
+# Without NSFWear only.
+# item	body	variation	region (chest | hips)
+58427791	lucia	*	chest	# Cardigan Jacket #02, owner 12-17
+58dcfb15	lucia	*	hips	# Blue Shorts #24: shorts not drawn on the card, owner 12-17
+5521107a	lucia	*	chest	# Crewneck Sweatshirt #13, owner 12-17
+703db9db	lucia	*	chest	# Crewneck Sweatshirt #16, owner 12-17
+abbfbdb6	lucia	*	chest	# Crewneck Sweatshirt #21, owner 12-17
+c72b748d	lucia	*	chest	# Crewneck Sweatshirt #23, owner 12-17
+32682a74	lucia	*	chest	# Mesh Long Sleeve Top: see-through mesh, owner 12-17
+93dded5e	lucia	*	chest	# Mesh Long Sleeve Top: see-through mesh, owner 12-17
+0fc8e536	lucia	*	chest	# Mesh Long Sleeve Top: see-through mesh, title has no bra under it, owner 12-17
+821f49e1	lucia	*	chest	# Mesh Long Sleeve Top: see-through mesh, title has no bra under it, owner 12-17
+09633417	lucia	*	chest	# Mesh Plunge Bodysuit: see-through mesh, owner 12-17
+18d0d2f2	lucia	*	chest	# Mesh Plunge Bodysuit: see-through mesh, owner 12-17
+e4b4eabb	lucia	*	chest	# Mesh Plunge Bodysuit: see-through mesh, owner 12-17
+5555e524	lucia	*	chest	# Long Sleeve Shrug (Black Lace): open-front shrug (basemesh mf8442295b10d6809.shrug-long), audit 12-21
+72879f57	lucia	*	chest	# Long Sleeve Shrug (Lilac Lace): open-front shrug (basemesh mf8442295b10d6809.shrug-long), audit 12-21
+7bfeb245	lucia	*	chest	# Long Sleeve Shrug (Black): open-front shrug (basemesh mf8442295b10d6809.shrug-long), audit 12-21
+a0cd7be2	lucia	*	chest	# Long Sleeve Shrug (Midnight Blue Lace): open-front shrug (basemesh mf8442295b10d6809.shrug-long), audit 12-21
+ce54d6f0	lucia	*	chest	# Long Sleeve Shrug (White Lace): open-front shrug (basemesh mf8442295b10d6809.shrug-long), audit 12-21
+eb2db0a8	lucia	*	chest	# Cardigan Jacket #10: open-front shrug (basemesh mf8442295b10d6809.shrug-long), audit 12-21
+b6776ef6	lucia	*	hips	# Shorts #28: bare lower body on card (basemesh md63f428cab7f7424.short), audit 12-21
+b973985e	lucia	*	hips	# Shorts #30: basemesh md63f428cab7f7424.short sibling of Blue Shorts #24 / Shorts #28, audit 12-21
+d7d571e3	lucia	*	chest	# Sweatshirt #05: basemesh m226bb455be20c423.sweatshirt sibling of Crewneck Sweatshirt #13/#16/#21/#23, audit 12-21
+5d61ba5b	lucia	*	hips	# Fishnet Tights (Black): sheer fishnet mesh over hips in Bikini Bottoms & Leggings, audit 12-21

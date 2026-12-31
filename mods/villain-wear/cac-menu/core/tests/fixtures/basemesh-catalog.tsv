@@ -1,0 +1,14 @@
+# fixture catalog for base-item grouping tests: item gender category name variant sources
+00000001	U	Jackets & Coats	Leather Jacket	Black	kerosene
+00000002	U	Jackets & Coats	Leather Jacket	Brown	kerosene
+00000003	U	Jackets & Coats	Biker Jacket	Black Leather	kerosene
+00000004	U	Jackets & Coats	Biker Jacket	Leopard Print	kerosene
+00000005	U	T-Shirts & Tops	Logo Tee	White	kerosene
+00000006	U	T-Shirts & Tops	Logo Tee	Black & White Striped	kerosene
+00000007	U	T-Shirts & Tops	Logo Tee	Navy	kerosene
+00000008	F	Hairstyles	Bob Hairstyle #01		menyoo
+00000009	F	Hairstyles	Bob Hairstyle #02		menyoo
+0000000a	F	T-Shirts & Tops	Logo Tee	Red	kerosene
+0000000b	U	Pants	Cargo Pants	Olive	kerosene
+0000000c	U	Pants	Cargo Pants	Gray Camo	kerosene
+0000000d	U	Pants	Slacks	Charcoal	kerosene

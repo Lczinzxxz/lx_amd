@@ -1,0 +1,20 @@
+[package]
+name = "cac-garment"
+version = "0.1.0"
+edition.workspace = true
+authors = ["Villain <https://github.com/Villain-GH>"]
+description = "Villain Wear Garment Studio, the game-free part: read OBJ and glTF garments, fabric regions, body model, fit, plan, fit file. Port of Modmee 0.41.1 garment_studio. Host-tested."
+license = "GPL-3.0-or-later"
+publish = false
+
+[dependencies]
+# no std: serde_json's std feature turns on memchr's runtime AVX2 path, and the portable .so carries no AVX2 code
+serde_json = { version = "1.0.154", default-features = false, features = ["alloc"] }
+miniz_oxide = "=0.8.9"
+cac-body-pure = { path = "../body-pure" }
+
+[dev-dependencies]
+png = "0.18.1"
+
+[lints]
+workspace = true

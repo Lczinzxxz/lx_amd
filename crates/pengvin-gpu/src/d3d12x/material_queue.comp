@@ -1,0 +1,42 @@
+#version 460
+#extension GL_EXT_buffer_reference2 : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_ballot : require
+#extension GL_GOOGLE_include_directive : require
+#include "queued.glsl"
+
+layout(local_size_x = REGION_ROWS) in;
+
+layout(push_constant, std430) uniform Queue {
+    Jobs jobs;
+    Commands stream;
+    uint rows;
+} pc;
+
+shared uint sizes[REGION_ROWS];
+
+void main() {
+    uint wave = gl_SubgroupID;
+    uint i = wave * gl_SubgroupSize + gl_SubgroupInvocationID;
+    uvec3 groups = uvec3(0);
+    if (i < pc.rows) {
+        Grid grid = Grid(pc.jobs.job[i].grid);
+        groups = uvec3(grid.x, grid.y, grid.z);
+        if (any(equal(groups, uvec3(0)))) groups = uvec3(0);
+    }
+    bool run = groups.x != 0;
+    uvec4 live = subgroupBallot(run);
+    uint dest = subgroupBallotExclusiveBitCount(live);
+    if (subgroupElect()) sizes[wave] = subgroupBallotBitCount(live);
+    barrier();
+    if (i == 0) {
+        uint total = 0;
+        for (uint j = 0; j < gl_NumSubgroups; ++j) total += sizes[j];
+        pc.stream.count = uvec4(total, 0, 0, 0);
+    }
+    if (!run) return;
+    for (uint j = 0; j < wave; ++j) dest += sizes[j];
+    enqueue(pc.jobs, pc.stream, i, dest, groups);
+}

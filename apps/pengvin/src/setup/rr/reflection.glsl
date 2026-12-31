@@ -1,0 +1,185 @@
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_control_flow_attributes : require
+#extension GL_EXT_samplerless_texture_functions : require
+#include "light.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(binding = 0) uniform texture2D filtered;
+layout(binding = 1) uniform texture2D normals;
+layout(binding = 2) uniform texture2D depth;
+layout(binding = 3) uniform utexture2D rays;
+layout(binding = 4) uniform texture2D light;
+layout(binding = 5, r32ui) writeonly uniform uimage2D reflection;
+layout(binding = 6) uniform texture2D before;
+layout(binding = 7, rgba16f) uniform image2D after;
+layout(binding = 8) uniform texture2D motionVectors;
+layout(binding = 9) uniform texture2D previousDepth;
+layout(binding = 10) uniform texture2D adapted;
+#define MASK 11
+#include "mask.glsl"
+#include "glare.glsl"
+layout(push_constant) uniform Constants { Exposure exposure; Weight weight; uint layered; };
+
+const uint UNTRACED = 1u << 29;
+const uint NONE = 0xffffffffu;
+const vec2 MIRROR = vec2(0.02, 0.08);
+const int AROUND = 3;
+// The share of traced pixels around one from which it takes the filter's light alone.
+const float ENOUGH = 0.08;
+const float SLIDE = 4.0;
+const float LONGEST = 16.0;
+
+#define TAPS dont_unroll
+#include "traced.glsl"
+#ifdef GLASS
+#include "drops.glsl"
+#endif
+
+// What `before` keeps in its alpha: for how many frames the light was averaged. Where few rays or none are near, the depth
+// too, which the filter lacks there: the whole is below zero then, with the frames in the last four bits.
+float noted(float z, float frames) {
+    return -unpackHalf2x16(packHalf2x16(vec2(min(z, 65504.0), 0.0)) & 0xfff0u | uint(frames) - 1u).x;
+}
+
+// The frames, and the depth: that of the filter for its own light.
+vec2 kept(float a, float z) {
+    if (a >= 0.0) return vec2(a, z);
+    uint bits = packHalf2x16(vec2(-a, 0.0));
+    return vec2(float(bits & 15u) + 1.0, unpackHalf2x16(bits & 0xfff0u | 8u).x);
+}
+
+// The filter drifts where a few rays carry most of the light, so its output is averaged for as long as that moves the
+// picture by no more than a few pixels.
+vec3 steadied(ivec2 p, vec3 now, float k) {
+    ivec2 size = textureSize(before, 0);
+    vec3 moved = texelFetch(motionVectors, p, 0).xyz;
+    float z = texelFetch(depth, p, 0).x + moved.z;
+    vec2 at = vec2(p) + moved.xy * vec2(size);
+    ivec2 corner = ivec2(floor(at));
+    vec2 f = at - vec2(corner);
+    vec4 sum = vec4(0.0);
+    float total = 0.0;
+    vec4 olds[4];
+    float depths[4];
+    [[unroll]] for (int i = 0; i < 4; ++i) {
+        ivec2 q = corner + ivec2(i & 1, i >> 1);
+        olds[i] = texelFetch(before, q, 0);
+        depths[i] = texelFetch(previousDepth, q, 0).x;
+    }
+    [[unroll]] for (int i = 0; i < 4; ++i) {
+        ivec2 offset = ivec2(i & 1, i >> 1);
+        vec2 old = kept(olds[i].a, depths[i]);
+        vec2 share = mix(1.0 - f, f, vec2(offset));
+        float weight = share.x * share.y;
+        if (!inside(corner + offset, size) || old.x <= 0.0 || !(abs(old.y - z) <= 0.02 * z)) continue;
+        sum += vec4(holdDown(olds[i].rgb, k), old.x) * weight;
+        total += weight;
+    }
+    float frames = 1.0;
+    if (total > 0.01) {
+        sum /= total;
+        frames = min(sum.a + 1.0, clamp(SLIDE / max(length(moved.xy * vec2(size)), 1e-3), 1.0, LONGEST));
+        now = mix(sum.rgb, now, 1.0 / frames);
+    }
+    // Kept without the exposure, which moves: held down for another one it would come out far too bright.
+    now = letGo(now, k);
+    imageStore(after, p, vec4(min(now, vec3(65504.0)), frames));
+    return now;
+}
+
+#ifndef GLASS
+// The title's own light, where few rays or none are near for the filter: the title draws lots for it in every pixel and
+// every frame, and polished metal shows that.
+vec3 averaged(ivec2 p, vec3 now) {
+    ivec2 size = textureSize(before, 0);
+    vec4 moved = texelFetch(motionVectors, p, 0);
+    float z = max(texelFetch(depth, p, 0).x, moved.w), then = z + moved.z;
+    if (!(z > 0.0 && then > 0.0) || any(isnan(moved)) || any(isinf(moved))) return now;
+    moved.xy *= vec2(size);
+    vec2 at = vec2(p) + moved.xy;
+    ivec2 corner = ivec2(floor(at));
+    vec2 f = at - vec2(corner);
+    vec4 olds[4], sum = vec4(0.0);
+    float depths[4], total = 0.0, frames = 1.0;
+    [[unroll]] for (int i = 0; i < 4; ++i) {
+        ivec2 q = corner + ivec2(i & 1, i >> 1);
+        olds[i] = texelFetch(before, q, 0);
+        depths[i] = texelFetch(previousDepth, q, 0).x;
+    }
+    [[unroll]] for (int i = 0; i < 4; ++i) {
+        ivec2 offset = ivec2(i & 1, i >> 1);
+        vec2 share = mix(1.0 - f, f, vec2(offset));
+        float weight = share.x * share.y;
+        vec2 old = kept(olds[i].a, depths[i]);
+        if (!inside(corner + offset, size) || old.x <= 0.0 || !(abs(old.y - then) <= 0.02 * then)) continue;
+        sum += vec4(olds[i].rgb, old.x) * weight;
+        total += weight;
+    }
+    if (total > 0.01) {
+        sum /= total;
+        frames = min(sum.a + 1.0, clamp(SLIDE / max(length(moved.xy), 1e-3), 1.0, LONGEST));
+        now = mix(sum.rgb, now, 1.0 / frames);
+    }
+    imageStore(after, p, vec4(min(now, vec3(65504.0)), noted(z, frames)));
+    return now;
+}
+#endif
+
+// A mirror keeps its own rays, which the filter would blur. A few glossy pixels of a rougher surface do not: beside what
+// the filter gives their surroundings, one bright ray is a white spot.
+float mirrored(ivec2 p) {
+    float roughest = texelFetch(normals, p, 0).z;
+    if (roughest >= MIRROR.y) return 0.0;
+    float z = texelFetch(depth, p, 0).x;
+    ivec2 size = textureSize(normals, 0);
+    float depths[9], roughness[9];
+    [[unroll]] for (int i = 0; i < 9; ++i) {
+        ivec2 q = clamp(p + AROUND * (ivec2(i % 3, i / 3) - 1), ivec2(0), size - 1);
+        depths[i] = texelFetch(depth, q, 0).x;
+        roughness[i] = texelFetch(normals, q, 0).z;
+    }
+    [[unroll]] for (int i = 0; i < 9; ++i)
+        if (abs(depths[i] - z) <= 0.02 * z) roughest = max(roughest, roughness[i]);
+    return 1.0 - smoothstep(MIRROR.x, MIRROR.y, roughest);
+}
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p, imageSize(reflection)))) return;
+    // What `window.comp` works on, with the depth, which `after` still holds here.
+    vec4 shown = vec4(0.0);
+    uint ray = texelFetch(rays, p, 0).x;
+    if (layered == 0u) imageStore(after, p, vec4(0.0));
+    vec3 color = vec3(0.0);
+    float scale = exposure.read * exposure.write;
+    if (!(scale > 0.0 && scale < 1e30)) scale = 1.0;
+    float k = layered == 0u ? glareWeight(exposure, weight, texelFetch(adapted, ivec2(0), 0).x) : 0.0;
+    if (ray == NONE && layered == 0u) {
+        color = texelFetch(light, p, 0).rgb;
+        float share = closed(textureSize(rays, 0), 1u) ? 0.0 : smoothstep(0.0, ENOUGH, tracedAround(p, texelFetch(depth, p, 0).x, ENOUGH));
+        vec3 cleaned = texelFetch(filtered, p, 0).rgb;
+        if (!(texelFetch(depth, p, 0).x > 0.0 && all(greaterThanEqual(cleaned, vec3(0.0))) && !any(isinf(cleaned)))) share = 0.0;
+#ifndef GLASS
+        // With few rays near, the title's own light still shows: both are averaged together.
+        if (share < 1.0 && !any(isnan(color)) && !any(isinf(color))) {
+            color = max(color, vec3(0.0)) / scale;
+            color = averaged(p, share > 0.0 ? mix(color, letGo(cleaned, k), share) : color) * scale;
+        } else
+#endif
+        if (share > 0.0) color = mix(color, steadied(p, cleaned, k) * scale, share);
+    } else if (ray != NONE && (ray & UNTRACED) == 0u) {
+        bool cleaned = texelFetch(depth, p, 0).x > 0.0;
+        vec3 raw = texelFetch(light, p, 0).rgb;
+        raw = any(isnan(raw)) || any(isinf(raw)) ? vec3(0.0) : max(raw, vec3(0.0));
+#ifdef GLASS
+        raw = calmed(p, raw, scale);
+#endif
+        color = raw;
+        vec3 clean = texelFetch(filtered, p, 0).rgb;
+        if (cleaned && all(greaterThanEqual(clean, vec3(0.0))) && !any(isinf(clean))) color = layered != 0u ? clean : steadied(p, clean, k);
+        if (cleaned) color = mix(color, raw, mirrored(p));
+        if (layered == 2u) shown = vec4(min(color, vec3(65504.0)), imageLoad(after, p).w);
+        color *= scale;
+    }
+    if (layered == 2u) imageStore(after, p, shown);
+    imageStore(reflection, p, uvec4(packLight(color)));
+}

@@ -1,0 +1,69 @@
+#version 450
+#extension GL_EXT_control_flow_attributes : require
+#extension GL_EXT_samplerless_texture_functions : require
+#extension GL_GOOGLE_include_directive : require
+#include "reflection.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(binding = 0) uniform utexture2D light;
+layout(binding = 1) uniform texture2D clear;
+layout(binding = 2) uniform texture2D depths;
+layout(binding = 3, r32ui) uniform writeonly uimage2D smoothLight;
+layout(binding = 4, rgb10_a2) uniform writeonly image2D smoothClear;
+layout(push_constant) uniform Push { ivec2 along; };
+
+const int ROUND = 4;
+// Every pixel of a pattern of four counts for as much.
+const float SHARES[5] = float[](0.125, 0.25, 0.25, 0.25, 0.125);
+// How much further a pixel of the same fog may see, as in the title's own pass, and from where on it is all sky.
+const float FURTHER = 0.1, LEAST = 0.05, SKY = 1e4;
+
+struct Fog { vec3 light, clear; };
+
+Fog at(ivec2 q) {
+    return Fog(light9(texelFetch(light, q, 0).x), texelFetch(clear, q, 0).rgb);
+}
+
+// A pixel's fog, evened out over one round of the pattern.
+Fog even(ivec2 q, ivec2 last) {
+    float depth = texelFetch(depths, q, 0).x, reach = max(depth * FURTHER, LEAST), total = 0.0;
+    Fog sum = Fog(vec3(0.0), vec3(0.0));
+    [[unroll]] for (int i = -2; i <= 2; ++i) {
+        ivec2 p = clamp(q + along * i, ivec2(0), last);
+        float there = texelFetch(depths, p, 0).x;
+        if (i != 0 && !(abs(there - depth) < reach || min(there, depth) > SKY)) continue;
+        Fog fog = at(p);
+        sum.light += SHARES[i + 2] * fog.light;
+        sum.clear += SHARES[i + 2] * fog.clear;
+        total += SHARES[i + 2];
+    }
+    return Fog(sum.light / total, sum.clear / total);
+}
+
+// What that takes from a pixel of the sky.
+Fog taken(ivec2 q, ivec2 last) {
+    if (q != clamp(q, ivec2(0), last) || texelFetch(depths, q, 0).x <= SKY) return Fog(vec3(0.0), vec3(0.0));
+    Fog own = at(q), fog = even(q, last);
+    return Fog(own.light - fog.light, own.clear - fog.clear);
+}
+
+vec3 alike(vec3 a, vec3 b, vec3 c) {
+    return max(min(a, min(b, c)), 0.0) + min(max(a, max(b, c)), 0.0);
+}
+
+void main() {
+    ivec2 q = ivec2(gl_GlobalInvocationID.xy), last = textureSize(depths, 0) - 1;
+    if (any(greaterThan(q, last))) return;
+    Fog fog;
+    if (texelFetch(depths, q, 0).x > SKY) {
+        // Clouds have fine edges of their own: only what the rounds before and after lose as well is the pattern.
+        Fog before = taken(q - ROUND * along, last), here = taken(q, last), after = taken(q + ROUND * along, last);
+        fog = at(q);
+        fog.light -= alike(before.light, here.light, after.light);
+        fog.clear -= alike(before.clear, here.clear, after.clear);
+    } else {
+        fog = even(q, last);
+    }
+    imageStore(smoothLight, q, uvec4(rgb9e5(fog.light)));
+    // The last channel says how sure the title is of the pixel.
+    imageStore(smoothClear, q, vec4(fog.clear, texelFetch(clear, q, 0).a));
+}

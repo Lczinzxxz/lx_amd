@@ -1,0 +1,81 @@
+#version 460
+#extension GL_EXT_buffer_reference2 : require
+#extension GL_EXT_shader_explicit_arithmetic_types : require
+#extension GL_EXT_samplerless_texture_functions : require
+
+layout(local_size_x = 32, local_size_y = 1, local_size_z = 1) in;
+
+layout(binding = 0) uniform texture2D pre_taa_tex;
+#if OUT_MODE == 0
+layout(binding = 1, rgba16f) uniform image2D dst_img;
+#elif OUT_MODE == 1
+layout(binding = 1, r11f_g11f_b10f) uniform writeonly image2D dst_img;
+#else
+layout(binding = 1, r32ui) uniform writeonly uimage2D dst_img;
+#endif
+
+layout(push_constant) uniform Push {
+    uint wl_lo;
+    uint wl_hi;
+} pc;
+
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer PlanarMirrorBuf {
+    uint groups_x;
+    uint groups_y;
+    uint groups_z;
+    uint count;
+    uint flags;
+    uint wl_w;
+    uint wl_h;
+    uint pad2;
+    uint data[];
+};
+
+#if OUT_MODE == 2
+uint rgb9e5(vec3 c) {
+    c = clamp(c, vec3(0.0), vec3(65408.0));
+    float peak = max(uintBitsToFloat(0x37800000u), max(c.r, max(c.g, c.b)));
+    uint bias = (floatBitsToUint(peak) + 0x07804000u) & 0x7f800000u;
+    precise vec3 mantissa = c + uintBitsToFloat(bias);
+    uvec3 m = floatBitsToUint(mantissa) & 511u;
+    return m.r | (m.g << 9) | (m.b << 18) | ((bias << 4) + 0x10000000u);
+}
+#endif
+
+void main() {
+    uint64_t wl_va = packUint2x32(uvec2(pc.wl_lo, pc.wl_hi));
+    if (wl_va == 0ul) return;
+    PlanarMirrorBuf buf = PlanarMirrorBuf(wl_va);
+
+    uint idx = gl_GlobalInvocationID.x;
+    uint total = min(buf.count, 262144u);
+    if (idx >= total) return;
+
+    uint packed_px = buf.data[idx * 8u];
+    ivec2 px = ivec2(int(packed_px & 0xffffu), int(packed_px >> 16));
+    ivec2 dims = imageSize(dst_img);
+    ivec2 wl_dims = ivec2(int(buf.wl_w), int(buf.wl_h));
+    int scale_x = (wl_dims.x > 0 && abs(dims.x - wl_dims.x * 2) <= 2) ? 2 : 1;
+    int scale_y = (wl_dims.y > 0 && abs(dims.y - wl_dims.y * 2) <= 2) ? 2 : 1;
+    if (wl_dims.x > 0 && abs(dims.x - wl_dims.x * scale_x) > 2) return;
+    if (wl_dims.y > 0 && abs(dims.y - wl_dims.y * scale_y) > 2) return;
+    ivec2 base_px = ivec2(px.x * scale_x, px.y * scale_y);
+
+    for (int dy = 0; dy < scale_y; ++dy) {
+        for (int dx = 0; dx < scale_x; ++dx) {
+            ivec2 q = base_px + ivec2(dx, dy);
+            if (q.x < 0 || q.y < 0 || q.x >= dims.x || q.y >= dims.y) {
+                continue;
+            }
+            vec3 col = max(texelFetch(pre_taa_tex, q, 0).rgb, vec3(0.0));
+#if OUT_MODE == 0
+            float a = imageLoad(dst_img, q).a;
+            imageStore(dst_img, q, vec4(col, a));
+#elif OUT_MODE == 1
+            imageStore(dst_img, q, vec4(col, 0.0));
+#else
+            imageStore(dst_img, q, uvec4(rgb9e5(col), 0u, 0u, 0u));
+#endif
+        }
+    }
+}

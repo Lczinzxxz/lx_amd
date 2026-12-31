@@ -1,0 +1,16 @@
+#version 460
+#extension GL_EXT_mesh_shader : require
+layout(local_size_x = 32) in;
+layout(triangles, max_vertices = 64, max_primitives = 64) out;
+layout(push_constant) uniform Push { vec4 a[16]; uint own; };
+layout(location = 0) out vec4 v0[];
+layout(constant_id = 0) const float SHIFT = 0.0;
+void main() {
+    SetMeshOutputsEXT(3, 1);
+    if (gl_LocalInvocationIndex < 3) {
+        uint i = gl_LocalInvocationIndex;
+        gl_MeshVerticesEXT[i].gl_Position = vec4(vec2(i & 1, i >> 1) * 0.03 + vec2(float(own & 31) / 16.0 - 1.0, SHIFT), 0.5, 1.0);
+        v0[i] = a[own & 15];
+    }
+    if (gl_LocalInvocationIndex == 0) gl_PrimitiveTriangleIndicesEXT[0] = uvec3(0, 1, 2);
+}

@@ -1,0 +1,52 @@
+--- a/linux/src/core/nr_graph.cpp
++++ b/linux/src/core/nr_graph.cpp
+@@ -1,3 +1,8 @@
++#include <windows.h>
++#include <atomic>
++#include <exception>
++#include <mutex>
++#include <thread>
+ #include <atomic>
+ // The network as a graph: one activation arena, one weight arena, one submit.
+ //
+@@ -6240,8 +6245,10 @@
+ }
+ 
+ void NrSession::create_kernels(const std::string& spv_dir, const std::set<std::string>& chain) {
+-    for (const Disp& d : disp) {
+-        if (kern.count(d.kern)) continue;
++    // Windows: on half the processor's threads, behind the game's own. One by one the first build takes minutes there.
++    std::vector<const Disp*> jobs;
++    for (const Disp& d : disp) if (!kern.count(d.kern)) { kern[d.kern]; jobs.push_back(&d); }
++    const auto one = [&](const Disp& d) {
+         struct Tick { ~Tick() { ++nr::g_build_pipes_done; } } tick;
+         const std::string p = spv_dir + "/g_" + d.kern + ".spv";
+ #if NR_INT4
+@@ -6303,7 +6310,26 @@
+                                          wgt.handle, act.handle, wgt.handle, act.handle},
+                                 sizeof(PushGemm) + (chain.count(d.kern) ? 16 : 0) +
+                                 (NR_TCHAIN_TILES && tchain_kern(d.kern) ? 4 : 0));
+-    }
++    };
++    std::atomic<size_t> next{0};
++    std::mutex failure;
++    std::exception_ptr why;
++    std::vector<std::thread> threads;
++    const size_t count = std::min(jobs.size(), size_t(std::max(1u, std::thread::hardware_concurrency() / 2)));
++    for (size_t t = 0; t < count; ++t)
++        threads.emplace_back([&] {
++            SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
++            for (size_t at; (at = next++) < jobs.size();) {
++                try { one(*jobs[at]); }
++                catch (...) {
++                    std::lock_guard<std::mutex> guard(failure);
++                    if (!why) why = std::current_exception();
++                    next = jobs.size();
++                }
++            }
++        });
++    for (auto& t : threads) t.join();
++    if (why) std::rethrow_exception(why);
+     for (const Disp& d : disp)   // a push longer than its pipeline's range reads garbage past the end
+         if (kern.count(d.kern) && d.push.size() > kern.at(d.kern).push_range)
+             throw std::runtime_error("push constants longer than the pipeline's range: " + d.kern);

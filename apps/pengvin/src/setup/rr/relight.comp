@@ -1,0 +1,263 @@
+#version 450
+#extension GL_EXT_samplerless_texture_functions : require
+#extension GL_GOOGLE_include_directive : require
+#include "light.glsl"
+#include "geometry.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(binding = 0) uniform texture2D filtered;
+layout(binding = 1) uniform texture2D depth;
+layout(binding = 2) uniform texture2D normalGloss;
+layout(binding = 3, r32ui) uniform uimage2D radiance;
+layout(binding = 4, r11f_g11f_b10f) uniform image2D rough;
+// What the filter was given, with its depth.
+layout(binding = 5) uniform texture2D given;
+// How much brighter or darker the rough reflection of each pixel is than that around it, over the last frames. There is one
+// texel for sixteen pixels, and most of a dress's folds are smaller.
+layout(binding = 6) uniform texture2D before;
+layout(binding = 7, r16f) writeonly uniform image2D after;
+layout(binding = 8) uniform texture2D motion;
+layout(binding = 9) uniform utexture2D lit;
+// The rough reflection around each texel, with its depth, or 0 where nothing around has one.
+layout(binding = 10) uniform texture2D reflected;
+
+const float ENOUGH = 0.25;
+
+// The filtered texels around the group, one row and column more than its pixels lie between on each side.
+// With a checkerboard the group covers twice the height.
+const ivec2 NODES = ivec2(5, 7);
+struct Node {
+    float inverseDepth;
+    vec3 normal;
+    // Each with whether there is any.
+    vec4 light, reflection;
+    // Which pixels around have a rough reflection.
+    uint lit;
+};
+shared Node nodes[NODES.x * NODES.y];
+shared uint anyRough;
+
+// Those and one more on each side: how bright the light the filter was given is, the depth it came with, and how bright
+// the filter's light is.
+const ivec2 AROUND_NODES = NODES + 2;
+shared vec3 brightness[AROUND_NODES.x * AROUND_NODES.y];
+
+// What a texel that faces another way counts, for the pixels of a fold that none around faces like. Without it they keep
+// their noise.
+const float UNLIKE = 0.02;
+const float LONGEST = 32.0, BRIGHTEST = 4.0;
+
+vec3 color;
+// How much of what is near counts at all.
+float mass, near;
+
+float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+
+// Whether it is light at all: a texel of the filter can be below 0, infinite or no number.
+bool sound(vec3 c) { return all(greaterThanEqual(c, vec3(0.0))) && !any(isinf(c)); }
+
+vec3 brightnessAt(ivec2 node, ivec2 last) {
+    if (any(lessThan(node, ivec2(0))) || any(greaterThan(node, last))) return vec3(0.0);
+    vec4 own = texelFetch(given, node, 0);
+    vec3 clean = texelFetch(filtered, node, 0).rgb;
+    if (own.a > 0.0 && !(sound(own.rgb) && sound(clean))) return vec3(0.0);
+    return vec3(luma(own.rgb), own.a, luma(clean));
+}
+
+// The filter lights up shade smaller than it keeps, such as that under a car. The light it was given around a texel,
+// against its own there, tells how much is missing. A tenth may be noise.
+float shade(ivec2 local) {
+    int middle = (local.y + 1) * AROUND_NODES.x + local.x + 1;
+    float own = brightness[middle].y;
+    vec2 sum = vec2(0.0);
+    for (int y = -1; y <= 1; ++y) {
+        for (int x = -1; x <= 1; ++x) {
+            vec3 one = brightness[middle + y * AROUND_NODES.x + x];
+            if (one.y > 0.0 && abs(one.y - own) <= 0.04 * own) sum += one.xz * float((2 - abs(x)) * (2 - abs(y)));
+        }
+    }
+    float left = sum.y > 0.0 ? clamp(sum.x / sum.y, 0.0, 1.0) : 1.0;
+    return mix(1.0, left, smoothstep(0.1, 0.3, 1.0 - left));
+}
+
+Node nodeAt(ivec2 local, ivec2 corner, ivec2 last, vec2 invSize) {
+    ivec2 node = corner + local;
+    Node none = Node(0.0, vec3(0.0), vec4(0.0), vec4(0.0), 0u);
+    if (any(lessThan(node, ivec2(0))) || any(greaterThan(node, last))) return none;
+    ivec2 q = node * 4;
+    float d = texelFetch(depth, q, 0).x;
+    vec3 clean = texelFetch(filtered, node, 0).rgb;
+    vec4 material = texelFetch(normalGloss, q, 0);
+    float side = brightness[(local.y + 1) * AROUND_NODES.x + local.x + 1].y;
+    none.lit = right.w > 0.0 ? texelFetch(lit, node, 0).x : 0u;
+    if (d <= 0.0) return none;
+    bool usable = sound(clean);
+    if (usable && side > 0.0) clean *= shade(local);
+    vec4 reflection = right.w > 0.0 ? texelFetch(reflected, node, 0) : vec4(0.0);
+    reflection = reflection.a > 0.0 && sound(reflection.rgb) ? vec4(reflection.rgb, 1.0) : vec4(0.0);
+    return Node(inverseZ(d), direction(octahedron(material)), usable ? vec4(clean, 1.0) : vec4(0.0), reflection, none.lit);
+}
+
+void gather(Point own, int index, float weight, bool reflects, vec3 ray) {
+    vec4 light = reflects ? nodes[index].reflection : nodes[index].light;
+    if (weight <= 0.0 || light.a <= 0.0 || !sameSurface(own, nodes[index].inverseDepth, ray)) return;
+    float alike = dot(own.normal, nodes[index].normal), full = weight;
+    weight *= max(smoothstep(0.95, 1.0, alike), UNLIKE * max(alike, 0.0));
+    if (weight <= 0.0) return;
+    near += full;
+    color += light.rgb * weight;
+    mass += weight;
+}
+
+void gatherAt(Point own, int node, vec2 f, bool reflects) {
+    // Two texels of the filter lie four pixels apart.
+    vec2 step = 8.0 / vec2(textureSize(depth, 0));
+    vec3 across = right.xyz * step.x, down = -up.xyz * step.y, first = own.ray - f.x * across - f.y * down;
+    color = vec3(0.0);
+    mass = near = 0.0;
+    for (int i = 0; i < 4; ++i) {
+        ivec2 offset = ivec2(i & 1, i >> 1);
+        vec2 w = mix(1.0 - f, f, vec2(offset));
+        gather(own, node + offset.y * NODES.x + offset.x, w.x * w.y, reflects, first + float(offset.x) * across + float(offset.y) * down);
+    }
+    if (mass < ENOUGH) {
+        for (int y = -1; y <= 2; ++y) {
+            for (int x = -1; x <= 2; ++x) {
+                if (x >= 0 && x <= 1 && y >= 0 && y <= 1) continue;
+                vec2 away = vec2(x, y) - f;
+                gather(own, node + y * NODES.x + x, 0.25 * exp2(-dot(away, away)), reflects, first + float(x) * across + float(y) * down);
+            }
+        }
+    }
+}
+
+// The rough reflection at a pixel, and what remains of its own where too few texels are of its surface.
+vec3 filteredAt(Point own, int node, vec2 f, bool reflects, vec3 source) {
+    gatherAt(own, node, f, reflects);
+    return mass > 0.0 ? mix(source, color / mass, min(1.0, near / ENOUGH)) : source;
+}
+
+float detail(ivec2 at, float now) {
+    vec2 from = vec2(at) + texelFetch(motion, at, 0).xy;
+    ivec2 corner = ivec2(floor(from));
+    vec2 f = from - vec2(corner);
+    float sum = 0.0, all = 0.0;
+    for (int i = 0; restarted == 0u && i < 4; ++i) {
+        ivec2 offset = ivec2(i & 1, i >> 1), q = corner + offset;
+        vec2 w = mix(1.0 - f, f, vec2(offset));
+        if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, imageSize(after)))) continue;
+        float old = texelFetch(before, q, 0).x;
+        // Nothing there yet, or another surface.
+        if (!(old > 0.0)) continue;
+        sum += min(old, BRIGHTEST) * w.x * w.y;
+        all += w.x * w.y;
+    }
+    return mix(all > 0.01 ? sum / all : 1.0, min(now, BRIGHTEST), 1.0 / LONGEST);
+}
+
+const int AROUND = 4, WIDE = int(gl_WorkGroupSize.x) + 2 * AROUND;
+shared uvec2 raw[WIDE * WIDE];
+
+// The rough reflection has six and five bits after the point: a word holds it as it is.
+uint packed(vec3 c) {
+    uvec3 h = uvec3(packHalf2x16(vec2(c.r, 0.0)), packHalf2x16(vec2(c.g, 0.0)), packHalf2x16(vec2(c.b, 0.0)));
+    return h.r >> 4 | h.g >> 4 << 11 | h.b >> 5 << 22;
+}
+vec3 unpacked(uint v) {
+    return vec3(unpackHalf2x16((v & 2047u) << 4).x, unpackHalf2x16((v >> 11 & 2047u) << 4).x, unpackHalf2x16(v >> 22 << 5).x);
+}
+shared uint anyAlone;
+
+float inverseAt(ivec2 at, ivec2 size) {
+    ivec2 pixel = pattern == 1u ? ivec2(at.x, at.y * 2 + (at.x & 1)) : at;
+    float d = all(greaterThanEqual(pixel, ivec2(0))) && all(lessThan(pixel, size)) ? texelFetch(depth, pixel, 0).x : 0.0;
+    return d > 0.0 ? inverseZ(d) : 0.0;
+}
+
+vec3 gatheredAround(ivec2 local, float inverseDepth, vec3 source) {
+    vec4 sum = vec4(0.0);
+    for (int y = -AROUND; y <= AROUND; ++y) {
+        for (int x = -AROUND; x <= AROUND; ++x) {
+            uvec2 one = raw[(local.y + AROUND + y) * WIDE + local.x + AROUND + x];
+            vec4 other = vec4(unpacked(one.x), uintBitsToFloat(one.y));
+            if (other.rgb != vec3(0.0) && abs(other.a - inverseDepth) <= 0.02 * inverseDepth) sum += vec4(other.rgb, 1.0);
+        }
+    }
+    return sum.a > 0.0 ? sum.rgb / sum.a : source;
+}
+
+void main() {
+    ivec2 size = textureSize(depth, 0);
+    vec2 invSize = 1.0 / vec2(size);
+    ivec2 last = (size - 1) >> 2;
+    ivec2 corner = (ivec2(gl_WorkGroupID.xy * gl_WorkGroupSize.xy) << ivec2(0, pattern) >> 2) - 1;
+    int index = int(gl_LocalInvocationIndex);
+    if (index < AROUND_NODES.x * AROUND_NODES.y)
+        brightness[index] = brightnessAt(corner + ivec2(index % AROUND_NODES.x, index / AROUND_NODES.x) - 1, last);
+    barrier();
+    if (index < NODES.x * NODES.y) nodes[index] = nodeAt(ivec2(index % NODES.x, index / NODES.x), corner, last, invSize);
+    if (index == 0) anyRough = anyAlone = 0u;
+    barrier();
+    if (index < NODES.x * NODES.y && (nodes[index].lit != 0u || nodes[index].reflection.a > 0.0)) atomicOr(anyRough, 1u);
+    barrier();
+
+    ivec2 at = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 pixel = pattern == 1u ? ivec2(at.x, at.y * 2 + (at.x & 1)) : at;
+    bool inside = all(lessThan(at, imageSize(radiance))) && all(lessThan(pixel, size)), alone = false;
+    vec4 material = texelFetch(normalGloss, pixel, 0);
+    float d = inside ? texelFetch(depth, pixel, 0).x : 0.0, share = 0.0, covered = 0.0;
+    Point own = Point(0.0, vec3(0.0), vec3(0.0));
+    vec3 source = vec3(0.0), clean = vec3(0.0);
+    if (d > 0.0) {
+        own = Point(inverseZ(d), viewRay((vec2(pixel) + 0.5) * invSize), direction(octahedron(material)));
+        ivec2 local = (pixel >> 2) - corner;
+        int node = local.y * NODES.x + local.x;
+        vec2 f = vec2(pixel & 3) * 0.25;
+        if (anyRough != 0u) source = imageLoad(rough, at).rgb;
+        if (source != vec3(0.0)) {
+            vec3 light = filteredAt(own, node, f, true, source);
+            if (mass > 0.0) {
+                clean = color / mass;
+                covered = min(1.0, near / ENOUGH);
+            }
+            alone = covered < 1.0;
+            if (!alone) {
+                // The rays of the other half of a checkerboard are not here.
+                if (pattern == 0u) {
+                    share = detail(at, luma(source) / max(luma(light), 1e-6));
+                    light *= share;
+                }
+                imageStore(rough, at, vec4(light, 0.0));
+            }
+        }
+        // A pixel with a rough reflection, as on a towel or wet skin, keeps its own light: the pile of a towel is far smaller
+        // than a texel of the filter.
+        if (source == vec3(0.0)) {
+            gatherAt(own, node, f, false);
+            if (mass > 0.0) {
+                vec3 light = color / mass;
+                // Nearly none needs its own light.
+                if (near < ENOUGH) light = mix(unpackLight(imageLoad(radiance, at).x), light, near / ENOUGH);
+                imageStore(radiance, at, uvec4(packLight(light)));
+            }
+        }
+    }
+    // Also where there is no rough reflection, or what an earlier frame left would count for the next.
+    if (inside) imageStore(after, at, vec4(share));
+
+    if (alone) atomicOr(anyAlone, 1u);
+    barrier();
+    if (anyAlone != 0u) {
+        ivec2 first = ivec2(gl_WorkGroupID.xy * gl_WorkGroupSize.xy) - AROUND;
+        for (int i = index; i < WIDE * WIDE; i += int(gl_WorkGroupSize.x * gl_WorkGroupSize.y)) {
+            ivec2 q = first + ivec2(i % WIDE, i / WIDE);
+            float inverse = inverseAt(q, size);
+            vec3 light = inverse > 0.0 ? imageLoad(rough, q).rgb : vec3(0.0);
+            raw[i] = uvec2(packed(light), floatBitsToUint(inverse));
+        }
+    }
+    barrier();
+    if (alone) {
+        vec3 around = gatheredAround(ivec2(gl_LocalInvocationID.xy), own.inverseDepth, source);
+        imageStore(rough, at, vec4(mix(around, clean, covered), 0.0));
+    }
+}

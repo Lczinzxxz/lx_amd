@@ -1,0 +1,19 @@
+[package]
+name = "pengvin-check"
+description = "What the port needs of Windows and of the card, tried with its own code and without a title."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+tracing-subscriber.workspace = true
+pengvin-gpu.workspace = true
+pengvin-linux.workspace = true
+pengvin-loader.workspace = true
+pengvin-win32.workspace = true
+
+[lints]
+workspace = true

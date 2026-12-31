@@ -1,0 +1,75 @@
+#version 450
+#extension GL_EXT_control_flow_attributes : require
+#extension GL_EXT_samplerless_texture_functions : require
+#extension GL_GOOGLE_include_directive : require
+#include "reflection.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(binding = 0) uniform utexture2D frames;
+layout(binding = 1) uniform texture2D depths;
+layout(binding = 2) uniform texture2D normals;
+layout(binding = 3, r11f_g11f_b10f) uniform image2D spread;
+layout(binding = 4, r32ui) uniform uimage2D settled;
+layout(push_constant) uniform Push {
+    vec3 rayX;
+    float depthScale;
+    vec3 rayY;
+    float depthShift;
+    vec3 rayZ;
+    uint last;
+};
+
+// From how many frames on a place takes less light from around it, and from how many on none.
+const vec2 KNOWN = vec2(4.0, 10.0);
+const float KERNEL[3] = {0.375, 0.25, 0.0625};
+// How far off the plane of a pixel another may lie, in parts of its distance.
+const float FLAT = 0.004;
+const uint INFINITE = 0x7f800000u;
+
+// On the bits: a compiler may take a float to be a number.
+bool finite(vec4 v) { return all(notEqual(floatBitsToUint(v) & INFINITE, uvec4(INFINITE))); }
+
+float linear(float depth) { return depthScale / (depthShift + 1.0 - depth); }
+
+vec3 place(ivec2 p, float depth, vec2 size) {
+    vec3 at = vec3(((vec2(p) + 0.5) / size * 2.0 - 1.0) * vec2(1.0, -1.0), 1.0);
+    return vec3(dot(rayX, at), dot(rayY, at), dot(rayZ, at)) * linear(depth);
+}
+
+vec3 normal(ivec2 p) { return octahedral(bytes(texelFetch(normals, p, 0).rgb)); }
+
+// What a pixel takes from around it. The title counts up to 15 frames, and none where it has no light.
+float fresh(ivec2 p) {
+    float known = float(texelFetch(frames, p, 0).x & 15u);
+    return known > 0.0 ? clamp((KNOWN.y - known) / (KNOWN.y - KNOWN.x), 0.0, 1.0) : 0.0;
+}
+
+// The last pass writes where it reads. It takes the pixels it writes from the first.
+vec3 light(ivec2 p) {
+    return last != 0u && fresh(p) > 0.0 ? imageLoad(spread, p).rgb : light9(imageLoad(settled, p).x);
+}
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy), size = textureSize(depths, 0);
+    if (any(greaterThanEqual(p, size))) return;
+    float share = fresh(p), depth = texelFetch(depths, p, 0).x;
+    if (share <= 0.0 || depth <= 0.0) return;
+    vec3 here = place(p, depth, vec2(size)), facing = normal(p);
+    float reach = FLAT * linear(depth);
+    int apart = last != 0u ? 2 : 5;
+    vec4 sum = vec4(0.0);
+    [[unroll]] for (int y = -2; y <= 2; ++y) {
+        [[unroll]] for (int x = -2; x <= 2; ++x) {
+            ivec2 q = p + ivec2(x, y) * apart;
+            if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, size))) continue;
+            float far = texelFetch(depths, q, 0).x;
+            if (far <= 0.0) continue;
+            float off = dot(place(q, far, vec2(size)) - here, facing) / reach;
+            float weight = KERNEL[abs(x)] * KERNEL[abs(y)] * exp(-off * off) * smoothstep(0.8, 1.0, dot(normal(q), facing));
+            sum += vec4(light(q), 1.0) * weight;
+        }
+    }
+    // One light that is no number would spread to all around it. Such a place keeps its own.
+    vec3 around = finite(sum) && sum.a > 0.0 ? sum.rgb / sum.a : light(p);
+    if (last == 0u) imageStore(spread, p, vec4(around, 0.0));
+    else imageStore(settled, p, uvec4(rgb9e5(mix(light9(imageLoad(settled, p).x), around, share))));
+}

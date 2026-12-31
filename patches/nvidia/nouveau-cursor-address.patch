@@ -1,0 +1,59 @@
+drm/nouveau/kms/nv50-: don't cut display addresses to 32 bits
+Author: Venican
+
+curs507a_prepare() keeps the address of the cursor's image in a u32, so
+anything above 4 GiB of VRAM loses its upper bits. The display then reads the
+cursor from an unrelated place, and shows a square of garbage. It happens once
+VRAM is full enough for the buffer to end up there, such as when switching away
+from a game, and goes away when the buffer moves below 4 GiB again.
+
+Seen on an RTX 4090: the buffer was at 0x2409a0000, and the display was told
+0x409a0000.
+
+nv50_lut_load() does the same with the address of the colour table. Fix both.
+
+diff --git a/drivers/gpu/drm/nouveau/dispnv50/curs507a.c b/drivers/gpu/drm/nouveau/dispnv50/curs507a.c
+index 5f2ff40..4a53f6b 100644
+--- a/drivers/gpu/drm/nouveau/dispnv50/curs507a.c
++++ b/drivers/gpu/drm/nouveau/dispnv50/curs507a.c
+@@ -80,7 +80,7 @@ curs507a_prepare(struct nv50_wndw *wndw, struct nv50_head_atom *asyh,
+ 		 struct nv50_wndw_atom *asyw)
+ {
+ 	u32 handle = nv50_disp(wndw->plane.dev)->core->chan.vram.handle;
+-	u32 offset = asyw->image.offset[0];
++	u64 offset = asyw->image.offset[0];
+ 	if (asyh->curs.handle != handle || asyh->curs.offset != offset) {
+ 		asyh->curs.handle = handle;
+ 		asyh->curs.offset = offset;
+diff --git a/drivers/gpu/drm/nouveau/dispnv50/lut.c b/drivers/gpu/drm/nouveau/dispnv50/lut.c
+index d9db248..3205cfc 100644
+--- a/drivers/gpu/drm/nouveau/dispnv50/lut.c
++++ b/drivers/gpu/drm/nouveau/dispnv50/lut.c
+@@ -28,13 +28,13 @@
+ 
+ #include <nvif/class.h>
+ 
+-u32
++u64
+ nv50_lut_load(struct nv50_lut *lut, int buffer, struct drm_property_blob *blob,
+ 	      void (*load)(struct drm_color_lut *, int, void __iomem *))
+ {
+ 	struct drm_color_lut *in = blob ? blob->data : NULL;
+ 	void __iomem *mem = lut->mem[buffer].object.map.ptr;
+-	const u32 addr = lut->mem[buffer].addr;
++	const u64 addr = lut->mem[buffer].addr;
+ 	int i;
+ 
+ 	if (!in) {
+diff --git a/drivers/gpu/drm/nouveau/dispnv50/lut.h b/drivers/gpu/drm/nouveau/dispnv50/lut.h
+index b3b9040..dee6c7e 100644
+--- a/drivers/gpu/drm/nouveau/dispnv50/lut.h
++++ b/drivers/gpu/drm/nouveau/dispnv50/lut.h
+@@ -11,6 +11,6 @@ struct nv50_lut {
+ 
+ int nv50_lut_init(struct nv50_disp *, struct nvif_mmu *, struct nv50_lut *);
+ void nv50_lut_fini(struct nv50_lut *);
+-u32 nv50_lut_load(struct nv50_lut *, int buffer, struct drm_property_blob *,
++u64 nv50_lut_load(struct nv50_lut *, int buffer, struct drm_property_blob *,
+ 		  void (*)(struct drm_color_lut *, int size, void __iomem *));
+ #endif

@@ -1,0 +1,38 @@
+# Vendored unchanged from larp-extension 0.1.0 (commit e794db85b3e485086ef235b6dc9b03cdfea1041e, GPL-3.0-or-later,
+# the source archive LARP 0.1.0 ships); only this manifest is adapted to the PengVIn workspace (larp-formats by path;
+# blake3 from ../blake3-reference and zlib-rs without `std`, so no AVX code reaches the portable Linux .so).
+# Villain Wear uses it to apply exactly the edits LARP applies (fur_larp.rs). Left out: tests/vectors.rs and
+# examples/vectors.rs, which compare against LARP's published standard/vectors folder (not part of this crate).
+[package]
+name = "larp-mods"
+description = "Mod files (.larp): reading, checking and applying them, with no game data inside."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# the same digests from the upstream reference implementation, no SIMD (the blake3 crate links AVX2/AVX-512 kernels)
+blake3 = { package = "blake3-reference", path = "../blake3-reference" }
+# without `std` zlib-rs has no runtime AVX2 dispatch (cpu_features: avx2 only with target_feature or std detection);
+# the same version as the workspace pin
+zlib-rs = { version = "0.6.8", default-features = false, features = ["rust-allocator"] }
+serde.workspace = true
+toml.workspace = true
+larp-formats = { path = "../larp-formats" }
+tempfile = { workspace = true, optional = true }
+
+[dev-dependencies]
+tempfile.workspace = true
+# This crate with testkit on, so that a plain `cargo test` runs the targets that need it (tests/vectors.rs).
+larp-mods = { path = ".", features = ["testkit"] }
+
+[features]
+# Helpers that build synthetic mods, for this crate's tests and other crates'.
+testkit = ["dep:tempfile"]
+
+[lints]
+workspace = true
+
+

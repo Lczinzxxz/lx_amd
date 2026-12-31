@@ -1,0 +1,56 @@
+# Villain Wear in-mod test suite. Copy beside the render config and set `test_suite = on`.
+# Report: villain-wear-tests-report.txt. Items are hex; probe fields as the probe log writes them.
+
+test menu opens without a hitch
+  open
+  expect_no_event hitch for 3000
+  close
+  wait 1500
+
+test cat gloves are ready before the first wear
+  open
+  wait 2000
+  pick d33c31b3
+  # the colourway children were made at pack load: none made now
+  expect_no_event add_items_colourway_added for 2000
+  expect_event takeover_shown item=d33c31b3 within 4000
+  reset
+  close
+  wait 1500
+
+test cat feet are ready before the first wear
+  open
+  wait 2000
+  pick a839d1ac
+  expect_no_event add_items_colourway_added for 2000
+  expect_event takeover_shown item=a839d1ac within 4000
+  reset
+  close
+  wait 1500
+
+test keep, undo and redo of a piece
+  open
+  wait 2000
+  pick d33c31b3
+  expect_event takeover_shown item=d33c31b3 within 4000
+  keep d33c31b3
+  expect_worn d33c31b3 within 4000
+  undo
+  expect_not_worn d33c31b3 within 4000
+  redo
+  expect_worn d33c31b3 within 4000
+  reset
+  expect_not_worn d33c31b3 within 4000
+  close
+
+test skin tone first pick applies without a hang
+  open
+  wait 2000
+  skin_preset Tan
+  expect_no_event hitch for 1500
+  expect_log skin tone: built within 600
+  skin_preset Fair
+  expect_log skin tone: built within 600
+  skin_reset
+  wait 1000
+  close

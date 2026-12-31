@@ -1,0 +1,109 @@
+# Villain Wear probe item list (E0 body-fit lookups). Generated from catalog-kerosene.tsv and catalog-menyoo.tsv
+# (pick: per gender 5 Kerosene hats, 35 Kerosene items round-robin over clothing categories, 2 Menyoo-only hats,
+# 8 Menyoo-only items; plus 5 Kerosene unisex). Format: item_hex gender tag category | name variant
+# Only the first two fields are parsed; '#' starts a comment. At most 1000 items.
+6e2a9db7 F kero-hat Hats & Caps | 'L' Baseball Cap Light Teal
+00da247c F kero-hat Hats & Caps | Stacha Bucket Hat Dark Gray Denim
+01e19206 F kero-hat Hats & Caps | Baseball Cap Fern Green
+02329f04 F kero-hat Hats & Caps | Taco Bomb Cap Black Munch Más
+06ce9b27 F kero-hat Hats & Caps | Fur Bucket Hat Snow Leopard
+03a335c5 F kero Bikini Bottoms & Leggings | Tied Thong Bikini Bottoms Leafy Camo I Love Rednecks
+39fc8baa F kero Body Armor | Body Armor Earthy Green
+018d43c4 F kero Bodysuits & Swimsuits | Eris Basics Bodysuit Dark Gray
+02693b83 F kero Bracelets | Braided Leather Bracelet Chestnut
+008ef27d F kero Bras & Bikini Tops | Eris Elite Cross Strap Bra Gray Camo
+5eb877b8 F kero Coveralls & Unitards | Scared Shit Coveralls Red
+06ac526e F kero Dresses & Jumpsuits | Sessanta Nove Romper Black Monogrammed Twill
+01392584 F kero Glasses | Rounded Square Shades Gray Tortoiseshell & Yellow
+51a1206f F kero Gloves | Mayhem Racing Gloves Black Skull Print & Orange
+14a3ed98 F kero Grills | Full Grill Set Gold Panels
+1c9106fd F kero Headphones & Earbuds | Clef Earbuds Red
+0b8eb58b F kero Helmets | Bicycle Helmet White & Black
+00eb36e5 F kero Hoodies | Santo Capra Pullover Hoodie Black & Gold
+006fcbca F kero Jackets & Coats | Flying Bravo Baseball Jacket White & Black
+31605944 F kero Leggings | Split Flared Leggings Black Leather
+07f6b766 F kero Masks | Neck Gaiter Green Duck Camo
+058d22f6 F kero Necklaces & Chains | Double Chain Necklace Gold
+008eb657 F kero Pants | Shodi Joggers White Heather Melange & Navy
+02d135cb F kero Piercings & Earrings | Thin Hoop Earrings Gold
+068c4c99 F kero Rings | Assorted Thrift Rings Gold
+016e4f77 F kero Shirts | Old Flannel Shirt Stained Green Plaid
+0099f1ef F kero Shoes | Eris Rise Low White & Yellow
+00897030 F kero Shorts | Eris Elite Shorts Black
+00aa9854 F kero Skirts | Ruched Drawstring Skirt Cream & Black Polka Dot
+12510f45 F kero Socks | Plain Sports Socks White
+05aaf38d F kero Sweatshirts | Retro Flash FM Sweatshirt Gray Heather Melange
+002530c0 F kero T-Shirts & Tops | Scoop Neck Tank Dark Gray Heather Melange
+06cda1e6 F kero Watches | Eraso Analog Watch Black Leather & Silver
+063f7dd9 F kero Bikini Bottoms & Leggings | Santo Capra Training Leggings Black & Gold
+4f08b5c2 F kero Body Armor | Body Armor Brown
+0366d6ea F kero Bodysuits & Swimsuits | Side & Plunge Cutout Swimsuit Light Blue Floral
+2d366a6f F kero Bracelets | Double Chain Identity Bracelet Gold
+01338471 F kero Bras & Bikini Tops | Cross Strap Bikini Top Red
+60740e83 F kero Coveralls & Unitards | Eris Basics Unitard Black
+07e3474a F kero Dresses & Jumpsuits | Cutout Strappy Maxi Dress Black
+00c510c1 F menyoo-only-hat Hats & Caps | Brown Bucket Hat #03
+011a40fe F menyoo-only-hat Hats & Caps | Red Cap Hat
+001fb041 F menyoo-only Glasses | Black Shades #01
+00a6056c F menyoo-only Glasses | Shades #01
+00aee4ee F menyoo-only Glasses | Blue Square Shades #01
+00b5b40e F menyoo-only Shirts | Tactical Shirt #01
+0108d9c1 F menyoo-only Shoes | White Shoes #33
+0109f0ef F menyoo-only Underwear | Bikini Bra #03
+01193d8c F menyoo-only Shoes | Sneakers Shoes #14
+012de0b7 F menyoo-only Sweatshirts | Crewneck Sweatshirt #01
+02b7f402 M kero-hat Hats & Caps | Akedo Bucket Hat Retro Pixelated
+03800c02 M kero-hat Hats & Caps | Taco Bomb Cap Black Munch Más
+04317fa0 M kero-hat Hats & Caps | Leonida Mermaid Cap Baby Blue
+06df1abc M kero-hat Hats & Caps | Redwood Racing Cap White
+08e5805d M kero-hat Hats & Caps | VC Narcos Cap Deep Blue & Orange
+44dbe88b M kero Bikini Bottoms & Leggings | Eris Origins Leggings Gray Space Dye Melange
+03fc7fc1 M kero Body Armor | Body Armor Earthy Green
+0cce72ab M kero Bracelets | Cuban Link Bracelet Gold
+2a8b7f69 M kero Bras & Bikini Tops | Eris Elite Long Sleeve Top Black Space Dye Melange
+6452d4d5 M kero Coveralls & Unitards | Scared Shit Coveralls Red
+020ebcbf M kero Glasses | Square Shades Purple Tiger & Black
+d63d6549 M kero Gloves | Mayhem Racing Gloves Black Skull Print & Orange
+052bb0d0 M kero Grills | Full Grill Set Gold & Pink Bejeweled
+397e1933 M kero Headphones & Earbuds | Clef Headphones Green
+0a8e76b0 M kero Helmets | Open Face Motorcycle Helmet Brown & Gold Striped
+033b8480 M kero Hoodies | Adorn Pullover Hoodie Olive Paisley
+0008a1ae M kero Jackets & Coats | Retro Zipped Windbreaker Earthy Green
+0703d646 M kero Masks | Full Respirator Black
+0eb4140c M kero Necklaces & Chains | Chunky Curb Chain Platinum
+0100faef M kero Pants | Drip Drops Track Pants Forest Green
+0dfb4885 M kero Piercings & Earrings | Earlobe Studs Silver & Diamond
+252e869b M kero Rings | Lion Signet Ring Gold
+01054c8c M kero Shirts | Hawaiian Shirt Blue Sealife Blocks
+00a7773d M kero Shoes | Eris Rook 1 High Elite Black
+00ab5523 M kero Shorts | Vice City Narcos Shorts White & Cyan
+00663c84 M kero Socks | Plain Sports Socks Black
+00cf3d69 M kero Sweatshirts | Crash Out Cartel Sweatshirt Charcoal
+00233eb5 M kero T-Shirts & Tops | Leonida Cocktail T-Shirt Light Blue
+20603c91 M kero Vests & Gilets | Hinterland Gilet Black
+0aad7ffb M kero Watches | Chunky Wood Bead Bracelet Dark Brown
+569d8c0e M kero Bikini Bottoms & Leggings | Eris Basics Leggings Black & White
+2a434c52 M kero Body Armor | Body Armor Black
+1312a1fa M kero Bracelets | Woven Cord Bracelet Tan
+7641dbfb M kero Bras & Bikini Tops | Lure & Reel Graphic Top White & Blue Camo
+fe635241 M kero Coveralls & Unitards | BDC Hazmat Suit Light Teal
+0225c215 M kero Glasses | Fishing Shades Yellow-Blue & Black
+27daf62e M kero Grills | Full Grill Set Gold Panels
+4389a18c M kero Headphones & Earbuds | Clef Earbuds Black
+0f59a2b6 M kero Helmets | Motorcycle Half Helmet Matte Green
+05bbf12e M kero Hoodies | Camnut Hoodie Red
+016313ae M menyoo-only-hat Hats & Caps | Blue Hat #58
+03544e01 M menyoo-only-hat Hats & Caps | Bucket Hat #19
+003de2ae M menyoo-only Shoes | Sneakers Shoes #01
+005cc7ba M menyoo-only Pants | Black Cargo Pants #09
+006b6e89 M menyoo-only Masks | Mask #45
+00960f4a M menyoo-only Gloves | Tactical Gloves #05
+00bbb6b9 M menyoo-only Glasses | Green Wrap Shades #01
+00be8414 M menyoo-only T-Shirts & Tops | Crewneck T-Shirt #111
+00eaf759 M menyoo-only T-Shirts & Tops | Casual Tank Top #68
+010dc4ee M menyoo-only Jackets & Coats | Brown Bomber Jacket #01
+01c26b79 U kero-unisex Piercings & Earrings | Nose Ring Silver
+0e31cc9f U kero-unisex Piercings & Earrings | Septum Ring & Studs Silver & Diamond
+1a212810 U kero-unisex Piercings & Earrings | Left Brow Bar Silver
+1a6c4856 U kero-unisex Piercings & Earrings | Right Beauty Mark Stud Silver
+1cfb2342 U kero-unisex Piercings & Earrings | Right Brow Bar Silver

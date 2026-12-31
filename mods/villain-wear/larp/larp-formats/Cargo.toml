@@ -1,0 +1,14 @@
+# Vendored unchanged from larp-extension 0.1.0 (commit e794db85b3e485086ef235b6dc9b03cdfea1041e, GPL-3.0-or-later,
+# the source archive LARP 0.1.0 ships); only this manifest is adapted to the PengVIn workspace (larp-formats by path).
+# Villain Wear uses it to apply exactly the edits LARP applies (fur_larp.rs).
+[package]
+name = "larp-formats"
+description = "Platform-level data formats: texture layouts, compressed textures, audio codecs."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

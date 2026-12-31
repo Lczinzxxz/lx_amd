@@ -1,0 +1,255 @@
+unpacked-preblock/block0.layer0.layer.attn_out_proj.bin block0.layer0.layer m 20592 32 32 2
+unpacked-preblock/block0.layer0.layer.attn_pos_bias.bin block0.layer0.layer r 12384 8192
+unpacked-preblock/block0.layer0.layer.attn_residual_scale.bin block0.layer0.layer r 21616 80
+unpacked-preblock/block0.layer0.layer.input_lift.bin block0.layer0.layer r 8208 1024
+unpacked-preblock/block0.layer0.layer.mlp_contract.bin block0.layer0.layer m 4096 32 128 2
+unpacked-preblock/block0.layer0.layer.mlp_expand.bin block0.layer0.layer m 0 128 32 8
+unpacked-preblock/block0.layer0.layer.qkv.bin block0.layer0.layer m 9312 96 32 6
+unpacked-preblock/block0.layer0.layer.residual_scale.bin block0.layer0.layer r 9232 80
+unpacked-preblock/block0.layer0.layer.scalars_b.bin block0.layer0.layer r 20576 16
+unpacked/block1.layer0.layer.attn_out_proj.bin block1.layer0.layer m 19568 32 32 2
+unpacked/block1.layer0.layer.attn_pos_bias.bin block1.layer0.layer r 11360 8192
+unpacked/block1.layer0.layer.attn_residual_scale.bin block1.layer0.layer r 20592 80
+unpacked/block1.layer0.layer.mlp_contract.bin block1.layer0.layer m 4096 32 128 2
+unpacked/block1.layer0.layer.mlp_expand.bin block1.layer0.layer m 0 128 32 8
+unpacked/block1.layer0.layer.qkv.bin block1.layer0.layer m 8288 96 32 6
+unpacked/block1.layer0.layer.residual_scale.bin block1.layer0.layer r 8192 96
+unpacked/block1.layer0.layer.scalars_b.bin block1.layer0.layer r 19552 16
+unpacked/block2.layer0.layer.attn_out_proj.bin block2.layer0.layer m 19568 32 32 2
+unpacked/block2.layer0.layer.attn_pos_bias.bin block2.layer0.layer r 11360 8192
+unpacked/block2.layer0.layer.attn_residual_scale.bin block2.layer0.layer r 20592 64
+unpacked/block2.layer0.layer.mlp_contract.bin block2.layer0.layer m 4096 32 128 2
+unpacked/block2.layer0.layer.mlp_expand.bin block2.layer0.layer m 0 128 32 8
+unpacked/block2.layer0.layer.qkv.bin block2.layer0.layer m 8288 96 32 6
+unpacked/block2.layer0.layer.resample.bin block2.layer0.layer m 20656 64 32 4
+unpacked/block2.layer0.layer.residual_scale.bin block2.layer0.layer r 8192 96
+unpacked/block2.layer0.layer.scalars_b.bin block2.layer0.layer r 19552 16
+unpacked/block3.layer0.layer.attn_out_proj.bin block3.layer0.layer m 57520 64 64 4
+unpacked/block3.layer0.layer.attn_pos_bias.bin block3.layer0.layer r 41120 16384
+unpacked/block3.layer0.layer.attn_residual_scale.bin block3.layer0.layer r 61616 144
+unpacked/block3.layer0.layer.mlp_contract.bin block3.layer0.layer m 24576 64 64 4
+unpacked/block3.layer0.layer.mlp_expand.bin block3.layer0.layer m 0 256 64 8
+unpacked/block3.layer0.layer.mlp_mid.bin block3.layer0.layer m 16384 64 128 2
+unpacked/block3.layer0.layer.qkv.bin block3.layer0.layer m 28832 192 64 12
+unpacked/block3.layer0.layer.residual_scale.bin block3.layer0.layer r 28672 160
+unpacked/block3.layer0.layer.scalars_b.bin block3.layer0.layer r 57504 16
+unpacked/block4.layer0.layer.attn_out_proj.bin block4.layer0.layer m 57520 64 64 4
+unpacked/block4.layer0.layer.attn_pos_bias.bin block4.layer0.layer r 41120 16384
+unpacked/block4.layer0.layer.attn_residual_scale.bin block4.layer0.layer r 61616 128
+unpacked/block4.layer0.layer.mlp_contract.bin block4.layer0.layer m 24576 64 64 4
+unpacked/block4.layer0.layer.mlp_expand.bin block4.layer0.layer m 0 256 64 8
+unpacked/block4.layer0.layer.mlp_mid.bin block4.layer0.layer m 16384 64 128 2
+unpacked/block4.layer0.layer.qkv.bin block4.layer0.layer m 28832 192 64 12
+unpacked/block4.layer0.layer.resample.bin block4.layer0.layer m 61744 128 64 8
+unpacked/block4.layer0.layer.residual_scale.bin block4.layer0.layer r 28672 160
+unpacked/block4.layer0.layer.scalars_b.bin block4.layer0.layer r 57504 16
+unpacked/block5.layer0.layer.attn_out_proj.bin block5.layer0.layer m 180528 128 128 8
+unpacked/block5.layer0.layer.attn_pos_bias.bin block5.layer0.layer r 147744 32768
+unpacked/block5.layer0.layer.attn_residual_scale.bin block5.layer0.layer r 196912 272
+unpacked/block5.layer0.layer.mlp_contract.bin block5.layer0.layer m 81920 128 128 8
+unpacked/block5.layer0.layer.mlp_expand.bin block5.layer0.layer m 0 512 128 8
+unpacked/block5.layer0.layer.mlp_mid.bin block5.layer0.layer m 65536 128 128 2
+unpacked/block5.layer0.layer.qkv.bin block5.layer0.layer m 98592 384 128 24
+unpacked/block5.layer0.layer.residual_scale.bin block5.layer0.layer r 98304 288
+unpacked/block5.layer0.layer.scalars_b.bin block5.layer0.layer r 180512 16
+unpacked/block6.layer0.layer.attn_out_proj.bin block6.layer0.layer m 180528 128 128 8
+unpacked/block6.layer0.layer.attn_pos_bias.bin block6.layer0.layer r 147744 32768
+unpacked/block6.layer0.layer.attn_residual_scale.bin block6.layer0.layer r 196912 256
+unpacked/block6.layer0.layer.mlp_contract.bin block6.layer0.layer m 81920 128 128 8
+unpacked/block6.layer0.layer.mlp_expand.bin block6.layer0.layer m 0 512 128 8
+unpacked/block6.layer0.layer.mlp_mid.bin block6.layer0.layer m 65536 128 128 2
+unpacked/block6.layer0.layer.qkv.bin block6.layer0.layer m 98592 384 128 24
+unpacked/block6.layer0.layer.resample.bin block6.layer0.layer m 197168 256 128 16
+unpacked/block6.layer0.layer.residual_scale.bin block6.layer0.layer r 98304 288
+unpacked/block6.layer0.layer.scalars_b.bin block6.layer0.layer r 180512 16
+unpacked/block7.layer0.layer.attn_out_proj.bin block7.layer0.layer m 623168 256 256 16
+unpacked/block7.layer0.layer.attn_pos_bias.bin block7.layer0.layer r 557600 65536
+unpacked/block7.layer0.layer.attn_residual_scale.bin block7.layer0.layer r 688704 528
+unpacked/block7.layer0.layer.mlp_contract.bin block7.layer0.layer m 294912 256 256 16
+unpacked/block7.layer0.layer.mlp_expand.bin block7.layer0.layer m 0 1024 256 8
+unpacked/block7.layer0.layer.mlp_mid.bin block7.layer0.layer m 262144 256 128 2
+unpacked/block7.layer0.layer.qkv.bin block7.layer0.layer m 360992 768 256 48
+unpacked/block7.layer0.layer.residual_scale.bin block7.layer0.layer r 360448 544
+unpacked/block7.layer0.layer.scalars_b.bin block7.layer0.layer r 623136 32
+unpacked/block8.layer0.layer.attn_out_proj.bin block8.layer0.layer m 623168 256 256 16
+unpacked/block8.layer0.layer.attn_pos_bias.bin block8.layer0.layer r 557600 65536
+unpacked/block8.layer0.layer.attn_residual_scale.bin block8.layer0.layer r 688704 512
+unpacked/block8.layer0.layer.mlp_contract.bin block8.layer0.layer m 294912 256 256 16
+unpacked/block8.layer0.layer.mlp_expand.bin block8.layer0.layer m 0 1024 256 8
+unpacked/block8.layer0.layer.mlp_mid.bin block8.layer0.layer m 262144 256 128 2
+unpacked/block8.layer0.layer.qkv.bin block8.layer0.layer m 360992 768 256 48
+unpacked/block8.layer0.layer.resample.bin block8.layer0.layer m 689216 512 256 32
+unpacked/block8.layer0.layer.residual_scale.bin block8.layer0.layer r 360448 544
+unpacked/block8.layer0.layer.scalars_b.bin block8.layer0.layer r 623136 32
+inventory/weights/block9.layer0.layer.bin block9.layer0.layer r 0 -
+unpacked-splitswin/block9.layer1.layer.skip_weight.bin block9.layer1.layer r 262144 1024
+unpacked-splitswin/block9.layer1.layer.weight.bin block9.layer1.layer m 0 512 512 32
+unpacked-splitswin/block9.layer2.layer.attn_pos_bias.bin block9.layer2.layer r 786432 131072
+unpacked-splitswin/block9.layer2.layer.qkv.bin block9.layer2.layer m 0 1536 512 96
+unpacked-splitswin/block9.layer2.layer.tail.bin block9.layer2.layer r 917504 64
+unpacked-splitswin/block9.layer3.layer.skip_weight.bin block9.layer3.layer r 262144 1024
+unpacked-splitswin/block9.layer3.layer.weight.bin block9.layer3.layer m 0 512 512 32
+inventory/weights/block10.layer0.layer.bin block10.layer0.layer r 0 -
+unpacked-splitswin/block10.layer1.layer.skip_weight.bin block10.layer1.layer r 262144 1024
+unpacked-splitswin/block10.layer1.layer.weight.bin block10.layer1.layer m 0 512 512 32
+unpacked-splitswin/block10.layer2.layer.attn_pos_bias.bin block10.layer2.layer r 786432 131072
+unpacked-splitswin/block10.layer2.layer.qkv.bin block10.layer2.layer m 0 1536 512 96
+unpacked-splitswin/block10.layer2.layer.tail.bin block10.layer2.layer r 917504 64
+unpacked-splitswin/block10.layer3.layer.skip_weight.bin block10.layer3.layer r 262144 1024
+unpacked-splitswin/block10.layer3.layer.weight.bin block10.layer3.layer m 0 512 512 32
+unpacked-splitswin/block10.layer4.layer.weight.bin block10.layer4.layer m 0 1024 512 64
+inventory/weights/block11.layer2.layer.bin block11.layer2.layer r 0 -
+unpacked-vit/block11.layer0.layer.weight.bin block11.layer0.layer m 0 4096 1024 256
+unpacked-vit/block11.layer1.layer.skip_weight.bin block11.layer1.layer r 4194304 2048
+unpacked-vit/block11.layer1.layer.weight.bin block11.layer1.layer m 0 1024 4096 64
+unpacked-vit/block11.layer4.layer.skip_weight.bin block11.layer4.layer r 1048576 2048
+unpacked-vit/block11.layer4.layer.weight.bin block11.layer4.layer m 0 1024 1024 64
+inventory/weights/block12.layer2.layer.bin block12.layer2.layer r 0 -
+unpacked-vit/block12.layer0.layer.weight.bin block12.layer0.layer m 0 4096 1024 256
+unpacked-vit/block12.layer1.layer.skip_weight.bin block12.layer1.layer r 4194304 2048
+unpacked-vit/block12.layer1.layer.weight.bin block12.layer1.layer m 0 1024 4096 64
+unpacked-vit/block12.layer4.layer.skip_weight.bin block12.layer4.layer r 1048576 2048
+unpacked-vit/block12.layer4.layer.weight.bin block12.layer4.layer m 0 1024 1024 64
+inventory/weights/block13.layer2.layer.bin block13.layer2.layer r 0 -
+unpacked-vit/block13.layer0.layer.weight.bin block13.layer0.layer m 0 4096 1024 256
+unpacked-vit/block13.layer1.layer.skip_weight.bin block13.layer1.layer r 4194304 2048
+unpacked-vit/block13.layer1.layer.weight.bin block13.layer1.layer m 0 1024 4096 64
+unpacked-vit/block13.layer4.layer.skip_weight.bin block13.layer4.layer r 1048576 2048
+unpacked-vit/block13.layer4.layer.weight.bin block13.layer4.layer m 0 1024 1024 64
+inventory/weights/block14.layer2.layer.bin block14.layer2.layer r 0 -
+unpacked-vit/block14.layer0.layer.weight.bin block14.layer0.layer m 0 4096 1024 256
+unpacked-vit/block14.layer1.layer.skip_weight.bin block14.layer1.layer r 4194304 2048
+unpacked-vit/block14.layer1.layer.weight.bin block14.layer1.layer m 0 1024 4096 64
+unpacked-vit/block14.layer4.layer.skip_weight.bin block14.layer4.layer r 1048576 2048
+unpacked-vit/block14.layer4.layer.weight.bin block14.layer4.layer m 0 1024 1024 64
+inventory/weights/block15.layer2.layer.bin block15.layer2.layer r 0 -
+unpacked-vit/block15.layer0.layer.weight.bin block15.layer0.layer m 0 4096 1024 256
+unpacked-vit/block15.layer1.layer.skip_weight.bin block15.layer1.layer r 4194304 2048
+unpacked-vit/block15.layer1.layer.weight.bin block15.layer1.layer m 0 1024 4096 64
+unpacked-vit/block15.layer4.layer.skip_weight.bin block15.layer4.layer r 1048576 2048
+unpacked-vit/block15.layer4.layer.weight.bin block15.layer4.layer m 0 1024 1024 64
+inventory/weights/block16.layer2.layer.bin block16.layer2.layer r 0 -
+unpacked-vit/block16.layer0.layer.weight.bin block16.layer0.layer m 0 4096 1024 256
+unpacked-vit/block16.layer1.layer.skip_weight.bin block16.layer1.layer r 4194304 2048
+unpacked-vit/block16.layer1.layer.weight.bin block16.layer1.layer m 0 1024 4096 64
+unpacked-vit/block16.layer4.layer.skip_weight.bin block16.layer4.layer r 1048576 2048
+unpacked-vit/block16.layer4.layer.weight.bin block16.layer4.layer m 0 1024 1024 64
+inventory/weights/block17.layer2.layer.bin block17.layer2.layer r 0 -
+unpacked-vit/block17.layer0.layer.weight.bin block17.layer0.layer m 0 4096 1024 256
+unpacked-vit/block17.layer1.layer.skip_weight.bin block17.layer1.layer r 4194304 2048
+unpacked-vit/block17.layer1.layer.weight.bin block17.layer1.layer m 0 1024 4096 64
+unpacked-vit/block17.layer4.layer.skip_weight.bin block17.layer4.layer r 1048576 2048
+unpacked-vit/block17.layer4.layer.weight.bin block17.layer4.layer m 0 1024 1024 64
+inventory/weights/block18.layer2.layer.bin block18.layer2.layer r 0 -
+unpacked-vit/block18.layer0.layer.weight.bin block18.layer0.layer m 0 4096 1024 256
+unpacked-vit/block18.layer1.layer.skip_weight.bin block18.layer1.layer r 4194304 2048
+unpacked-vit/block18.layer1.layer.weight.bin block18.layer1.layer m 0 1024 4096 64
+unpacked-vit/block18.layer4.layer.skip_weight.bin block18.layer4.layer r 1048576 2048
+unpacked-vit/block18.layer4.layer.weight.bin block18.layer4.layer m 0 1024 1024 64
+unpacked-splitswin/block19.layer0.layer.skip_weight.bin block19.layer0.layer r 524288 1024
+unpacked-splitswin/block19.layer0.layer.weight.bin block19.layer0.layer m 0 512 1024 32
+inventory/weights/block20.layer0.layer.bin block20.layer0.layer r 0 -
+unpacked-splitswin/block20.layer1.layer.skip_weight.bin block20.layer1.layer r 262144 1024
+unpacked-splitswin/block20.layer1.layer.weight.bin block20.layer1.layer m 0 512 512 32
+unpacked-splitswin/block20.layer2.layer.attn_pos_bias.bin block20.layer2.layer r 786432 131072
+unpacked-splitswin/block20.layer2.layer.qkv.bin block20.layer2.layer m 0 1536 512 96
+unpacked-splitswin/block20.layer2.layer.tail.bin block20.layer2.layer r 917504 64
+unpacked-splitswin/block20.layer3.layer.skip_weight.bin block20.layer3.layer r 262144 1024
+unpacked-splitswin/block20.layer3.layer.weight.bin block20.layer3.layer m 0 512 512 32
+inventory/weights/block21.layer0.layer.bin block21.layer0.layer r 0 -
+unpacked-splitswin/block21.layer1.layer.skip_weight.bin block21.layer1.layer r 262144 1024
+unpacked-splitswin/block21.layer1.layer.weight.bin block21.layer1.layer m 0 512 512 32
+unpacked-splitswin/block21.layer2.layer.attn_pos_bias.bin block21.layer2.layer r 786432 131072
+unpacked-splitswin/block21.layer2.layer.qkv.bin block21.layer2.layer m 0 1536 512 96
+unpacked-splitswin/block21.layer2.layer.tail.bin block21.layer2.layer r 917504 64
+unpacked-splitswin/block21.layer3.layer.skip_weight.bin block21.layer3.layer r 262144 1024
+unpacked-splitswin/block21.layer3.layer.weight.bin block21.layer3.layer m 0 512 512 32
+unpacked/block22.layer0.layer.attn_out_proj.bin block22.layer0.layer m 754720 256 256 16
+unpacked/block22.layer0.layer.attn_pos_bias.bin block22.layer0.layer r 689152 65536
+unpacked/block22.layer0.layer.attn_residual_scale.bin block22.layer0.layer r 820256 528
+unpacked/block22.layer0.layer.mlp_contract.bin block22.layer0.layer m 294912 256 256 16
+unpacked/block22.layer0.layer.mlp_expand.bin block22.layer0.layer m 0 1024 256 8
+unpacked/block22.layer0.layer.mlp_mid.bin block22.layer0.layer m 262144 256 128 2
+unpacked/block22.layer0.layer.qkv.bin block22.layer0.layer m 492544 768 256 48
+unpacked/block22.layer0.layer.resample.bin block22.layer0.layer m 360448 256 512 16
+unpacked/block22.layer0.layer.residual_scale.bin block22.layer0.layer r 491520 544
+unpacked/block22.layer0.layer.scalars_b.bin block22.layer0.layer r 754688 32
+unpacked/block22.layer0.layer.upsample_gain.bin block22.layer0.layer r 492064 480
+unpacked/block23.layer0.layer.attn_out_proj.bin block23.layer0.layer m 623168 256 256 16
+unpacked/block23.layer0.layer.attn_pos_bias.bin block23.layer0.layer r 557600 65536
+unpacked/block23.layer0.layer.attn_residual_scale.bin block23.layer0.layer r 688704 528
+unpacked/block23.layer0.layer.mlp_contract.bin block23.layer0.layer m 294912 256 256 16
+unpacked/block23.layer0.layer.mlp_expand.bin block23.layer0.layer m 0 1024 256 8
+unpacked/block23.layer0.layer.mlp_mid.bin block23.layer0.layer m 262144 256 128 2
+unpacked/block23.layer0.layer.qkv.bin block23.layer0.layer m 360992 768 256 48
+unpacked/block23.layer0.layer.residual_scale.bin block23.layer0.layer r 360448 544
+unpacked/block23.layer0.layer.scalars_b.bin block23.layer0.layer r 623136 32
+unpacked/block24.layer0.layer.attn_out_proj.bin block24.layer0.layer m 213520 128 128 8
+unpacked/block24.layer0.layer.attn_pos_bias.bin block24.layer0.layer r 180736 32768
+unpacked/block24.layer0.layer.attn_residual_scale.bin block24.layer0.layer r 229904 272
+unpacked/block24.layer0.layer.mlp_contract.bin block24.layer0.layer m 81920 128 128 8
+unpacked/block24.layer0.layer.mlp_expand.bin block24.layer0.layer m 0 512 128 8
+unpacked/block24.layer0.layer.mlp_mid.bin block24.layer0.layer m 65536 128 128 2
+unpacked/block24.layer0.layer.qkv.bin block24.layer0.layer m 131584 384 128 24
+unpacked/block24.layer0.layer.resample.bin block24.layer0.layer m 98304 128 256 8
+unpacked/block24.layer0.layer.residual_scale.bin block24.layer0.layer r 131072 288
+unpacked/block24.layer0.layer.scalars_b.bin block24.layer0.layer r 213504 16
+unpacked/block24.layer0.layer.upsample_gain.bin block24.layer0.layer r 131360 224
+unpacked/block25.layer0.layer.attn_out_proj.bin block25.layer0.layer m 180528 128 128 8
+unpacked/block25.layer0.layer.attn_pos_bias.bin block25.layer0.layer r 147744 32768
+unpacked/block25.layer0.layer.attn_residual_scale.bin block25.layer0.layer r 196912 272
+unpacked/block25.layer0.layer.mlp_contract.bin block25.layer0.layer m 81920 128 128 8
+unpacked/block25.layer0.layer.mlp_expand.bin block25.layer0.layer m 0 512 128 8
+unpacked/block25.layer0.layer.mlp_mid.bin block25.layer0.layer m 65536 128 128 2
+unpacked/block25.layer0.layer.qkv.bin block25.layer0.layer m 98592 384 128 24
+unpacked/block25.layer0.layer.residual_scale.bin block25.layer0.layer r 98304 288
+unpacked/block25.layer0.layer.scalars_b.bin block25.layer0.layer r 180512 16
+unpacked/block26.layer0.layer.attn_out_proj.bin block26.layer0.layer m 65808 64 64 4
+unpacked/block26.layer0.layer.attn_pos_bias.bin block26.layer0.layer r 49408 16384
+unpacked/block26.layer0.layer.attn_residual_scale.bin block26.layer0.layer r 69904 144
+unpacked/block26.layer0.layer.mlp_contract.bin block26.layer0.layer m 24576 64 64 4
+unpacked/block26.layer0.layer.mlp_expand.bin block26.layer0.layer m 0 256 64 8
+unpacked/block26.layer0.layer.mlp_mid.bin block26.layer0.layer m 16384 64 128 2
+unpacked/block26.layer0.layer.qkv.bin block26.layer0.layer m 37120 192 64 12
+unpacked/block26.layer0.layer.resample.bin block26.layer0.layer m 28672 64 128 4
+unpacked/block26.layer0.layer.residual_scale.bin block26.layer0.layer r 36864 160
+unpacked/block26.layer0.layer.scalars_b.bin block26.layer0.layer r 65792 16
+unpacked/block26.layer0.layer.upsample_gain.bin block26.layer0.layer r 37024 96
+unpacked/block27.layer0.layer.attn_out_proj.bin block27.layer0.layer m 57520 64 64 4
+unpacked/block27.layer0.layer.attn_pos_bias.bin block27.layer0.layer r 41120 16384
+unpacked/block27.layer0.layer.attn_residual_scale.bin block27.layer0.layer r 61616 144
+unpacked/block27.layer0.layer.mlp_contract.bin block27.layer0.layer m 24576 64 64 4
+unpacked/block27.layer0.layer.mlp_expand.bin block27.layer0.layer m 0 256 64 8
+unpacked/block27.layer0.layer.mlp_mid.bin block27.layer0.layer m 16384 64 128 2
+unpacked/block27.layer0.layer.qkv.bin block27.layer0.layer m 28832 192 64 12
+unpacked/block27.layer0.layer.residual_scale.bin block27.layer0.layer r 28672 160
+unpacked/block27.layer0.layer.scalars_b.bin block27.layer0.layer r 57504 16
+unpacked/block28.layer0.layer.attn_out_proj.bin block28.layer0.layer m 21680 32 32 2
+unpacked/block28.layer0.layer.attn_pos_bias.bin block28.layer0.layer r 13472 8192
+unpacked/block28.layer0.layer.attn_residual_scale.bin block28.layer0.layer r 22704 80
+unpacked/block28.layer0.layer.mlp_contract.bin block28.layer0.layer m 4096 32 128 2
+unpacked/block28.layer0.layer.mlp_expand.bin block28.layer0.layer m 0 128 32 8
+unpacked/block28.layer0.layer.qkv.bin block28.layer0.layer m 10400 96 32 6
+unpacked/block28.layer0.layer.resample.bin block28.layer0.layer m 8192 32 64 2
+unpacked/block28.layer0.layer.residual_scale.bin block28.layer0.layer r 10240 96
+unpacked/block28.layer0.layer.scalars_b.bin block28.layer0.layer r 21664 16
+unpacked/block28.layer0.layer.upsample_gain.bin block28.layer0.layer r 10336 64
+unpacked/block29.layer0.layer.attn_out_proj.bin block29.layer0.layer m 19568 32 32 2
+unpacked/block29.layer0.layer.attn_pos_bias.bin block29.layer0.layer r 11360 8192
+unpacked/block29.layer0.layer.attn_residual_scale.bin block29.layer0.layer r 20592 80
+unpacked/block29.layer0.layer.mlp_contract.bin block29.layer0.layer m 4096 32 128 2
+unpacked/block29.layer0.layer.mlp_expand.bin block29.layer0.layer m 0 128 32 8
+unpacked/block29.layer0.layer.qkv.bin block29.layer0.layer m 8288 96 32 6
+unpacked/block29.layer0.layer.residual_scale.bin block29.layer0.layer r 8192 96
+unpacked/block29.layer0.layer.scalars_b.bin block29.layer0.layer r 19552 16
+unpacked-postblock/block30.layer0.layer.attn_out_proj.bin block30.layer0.layer m 19680 32 32 2
+unpacked-postblock/block30.layer0.layer.attn_pos_bias.bin block30.layer0.layer r 11472 8192
+unpacked-postblock/block30.layer0.layer.attn_residual_scale.bin block30.layer0.layer r 20704 80
+unpacked-postblock/block30.layer0.layer.main_gain.bin block30.layer0.layer r 8272 64
+unpacked-postblock/block30.layer0.layer.mlp_contract.bin block30.layer0.layer m 4096 32 128 2
+unpacked-postblock/block30.layer0.layer.mlp_expand.bin block30.layer0.layer m 0 128 32 8
+unpacked-postblock/block30.layer0.layer.out_project.bin block30.layer0.layer o 20784
+unpacked-postblock/block30.layer0.layer.qkv.bin block30.layer0.layer m 8400 96 32 6
+unpacked-postblock/block30.layer0.layer.residual_scale.bin block30.layer0.layer r 8208 64
+unpacked-postblock/block30.layer0.layer.scalars_b.bin block30.layer0.layer r 19664 16
+unpacked-postblock/block30.layer0.layer.skip_gain.bin block30.layer0.layer r 8336 64

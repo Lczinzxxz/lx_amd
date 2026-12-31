@@ -8,6 +8,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use pengvin_core::gpu::{AMD, Gpu, NVIDIA, gpus};
+use pengvin_gpu::settings::Card;
 use pengvin_gpu::vk::host::{MenuFacts, Rdna};
 use serde::{Deserialize, Serialize};
 
@@ -63,6 +64,7 @@ fn maker(settings: &Settings, cards: &[Gpu]) -> Option<u32> {
     match settings.driver.gpu {
         Some(card) => Some(card.vendor),
         None if cards.iter().any(supported_amd) => Some(AMD),
+        None if settings.driver.nvidia_vulkan_preview && cards.iter().any(|card| rtx_device(card).is_some()) => Some(NVIDIA),
         None => cards.iter().max_by_key(|gpu| gpu.memory).map(|gpu| gpu.vendor),
     }
 }
@@ -71,6 +73,10 @@ fn supported_amd(card: &Gpu) -> bool {
     card.vendor == AMD && card.device_id().is_some_and(|id| {
         matches!(MenuFacts::resolve(AMD, id, "").rdna, Rdna::Rdna2 | Rdna::Rdna3 | Rdna::Rdna4)
     })
+}
+
+fn rtx_device(card: &Gpu) -> Option<u32> {
+    card.device_id().filter(|&id| card.vendor == NVIDIA && MenuFacts::resolve(NVIDIA, id, "").tensor_cores)
 }
 
 fn amd(settings: &Settings, cards: &[Gpu]) -> bool {
@@ -87,7 +93,21 @@ fn unsupported(maker: Option<u32>, cards: &[Gpu]) -> Option<&'static str> {
 }
 
 pub(super) fn refusal(settings: &Settings, cards: &[Gpu]) -> Option<&'static str> {
+    if preview_card(settings, cards).is_some() { return None; }
     unsupported(maker(settings, cards), cards)
+}
+
+pub(crate) fn preview_card(settings: &Settings, cards: &[Gpu]) -> Option<Card> {
+    if !settings.driver.nvidia_vulkan_preview || maker(settings, cards) != Some(NVIDIA)
+        || settings.driver.overrides_icd() || !matches!(settings.driver.vulkan, Vulkan::Auto | Vulkan::Host)
+    {
+        return None;
+    }
+    let selected = settings.driver.gpu;
+    cards.iter().filter_map(|card| rtx_device(card).map(|device| (card, device)))
+        .filter(|(_, device)| selected.is_none_or(|card| card.device == *device))
+        .max_by_key(|(card, _)| (card.memory, card.boot))
+        .map(|(_, device)| Card { vendor: NVIDIA, device })
 }
 
 /// `Ok`: PengVIn's driver; `Err`: why it is the card's own. An AMD card never gets AMD's own: the title is slow and broken
@@ -99,6 +119,16 @@ pub(super) fn ours(settings: &Settings, cards: &[Gpu]) -> Result<(), String> {
 /// Before a launch: tries the driver if this pair has not been seen to run yet. `Err` is what the player is told.
 pub(crate) fn make_sure(settings: &Settings) -> Result<(), String> {
     let cards = gpus();
+    if let Some(card) = preview_card(settings, &cards) {
+        let driver = Driver::preferred(settings, &cards);
+        return attempt(settings, 0, &driver, Some(card)).map_err(|why| {
+            let log = settings.paths.logs.join("driver-check-nvidia.txt");
+            let _ = std::fs::create_dir_all(&settings.paths.logs);
+            let _ = std::fs::write(log, &why);
+            tracing::error!(%why, "the NVIDIA Vulkan device check did not pass");
+            pengvin_gui::locale::en("The NVIDIA Vulkan check failed. See driver-check-nvidia.txt in Logs.").to_owned()
+        });
+    }
     if let Some(why) = refusal(settings, &cards) {
         tracing::error!("the chosen card is an NVIDIA one: the title is not started");
         return Err(why.to_owned());
@@ -112,7 +142,8 @@ pub(crate) fn make_sure(settings: &Settings) -> Result<(), String> {
     let Some(with) = with(&settings.paths.radv_icd(), &cards) else { return Ok(()) };
     let start = Instant::now();
     let entries = entries(settings, &cards);
-    let found = first_that_runs(entries, |entry| attempt(settings, entry), || std::thread::sleep(AGAIN));
+    let driver = Driver::radv(settings);
+    let found = first_that_runs(entries, |entry| attempt(settings, entry, &driver, None), || std::thread::sleep(AGAIN));
     if let Err(why) = &found {
         tracing::error!(%why, "PengVIn's driver does not run here: the title is not started");
         // No session has begun, so there is no log yet: this one is what a report needs.
@@ -157,14 +188,18 @@ fn first_that_runs(entries: usize, attempt: impl Fn(usize) -> Result<(), String>
     Err(said.join("\n"))
 }
 
-fn attempt(settings: &Settings, entry: usize) -> Result<(), String> {
+fn attempt(settings: &Settings, entry: usize, driver: &Driver, card: Option<Card>) -> Result<(), String> {
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     const LONGEST: Duration = Duration::from_secs(60);
     let failed = |error: std::io::Error| error.to_string();
     let said = tempfile::NamedTempFile::new().map_err(failed)?;
-    let mut child = Command::new(std::env::current_exe().map_err(failed)?)
-        .args(["win-check", "--card"])
-        .envs(Driver::radv(settings).env(settings))
+    let mut command = Command::new(std::env::current_exe().map_err(failed)?);
+    command.args(["win-check", "--card"]);
+    if let Some(card) = card {
+        command.arg("--gpu").arg(String::from(card));
+    }
+    let mut child = command
+        .envs(driver.env(settings))
         .env(pengvin_core::gpu::ENTRY, entry.to_string())
         .env("PENGVIN_TEST_BACKGROUND", "1")
         .creation_flags(CREATE_NO_WINDOW)
@@ -213,6 +248,13 @@ mod tests {
         assert!(refusal(&auto, &both[1..]).is_some_and(|why| why.contains("Game engines")));
         assert!(unsupported(Some(NVIDIA), &both).is_some_and(|why| why.contains("Choose Radeon")));
         assert_eq!(unsupported(None, &[]), None);
+
+        let mut preview = Settings::default();
+        preview.driver.nvidia_vulkan_preview = true;
+        assert!(preview_card(&preview, &both).is_none());
+        assert_eq!(preview_card(&preview, &both[1..]), Some(Card { vendor: NVIDIA, device: 0x2786 }));
+        preview.driver.gpu = Some(Card { vendor: NVIDIA, device: 0x2786 });
+        assert!(refusal(&preview, &both).is_none());
     }
 
     #[test]

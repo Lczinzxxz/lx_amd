@@ -1129,6 +1129,9 @@ pengvin_core::section! {
         #[title = "Memory Compression"]
         #[help = "Radeon RX 9000: the card compresses its memory, as on Linux. New on Windows: turn it off if the picture breaks."]
         pub memory_compression: bool = true,
+        #[title = "NVIDIA Vulkan (experimental)"]
+        #[help = "Use the Windows driver on the selected GeForce RTX after a Vulkan device and presentation check."]
+        pub nvidia_vulkan_preview: bool = false,
     }
     maps {
         pub env: BTreeMap<EnvName, String>,
@@ -3155,7 +3158,13 @@ fn gpu_settings(
         rdna1_reuse_batches: s.run.rdna1_reuse_batches,
         rdna1_stream_pushes: s.run.rdna1_stream_pushes,
         rdna1_compact_streams: s.run.rdna1_compact_streams,
-        card: s.driver.gpu,
+        card: s.driver.gpu.or_else(|| {
+            #[cfg(windows)]
+            if s.driver.nvidia_vulkan_preview {
+                return crate::run::driver_windows::preview_card(s, &crate::run::driver::gpus());
+            }
+            None
+        }),
     }
 }
 

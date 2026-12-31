@@ -359,6 +359,7 @@ rows! {
             "driver.gpu" Hidden NextLaunch,
             "driver.env" Hidden NextLaunch,
             "driver.memory_compression" Launcher NextLaunch,
+            "driver.nvidia_vulkan_preview" Launcher NextLaunch,
             "dev.compute_lanes" Launcher NextLaunch,
             "dev.unified_nvidia" Hidden NextLaunch,
             "dev.rt_cores" Hidden NextLaunch,

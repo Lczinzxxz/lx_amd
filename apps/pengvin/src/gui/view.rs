@@ -143,6 +143,13 @@ impl Snapshot {
             if !(cfg!(windows) && supported) {
                 entries.retain(|entry| entry.key != "driver.memory_compression");
             }
+            if !cfg!(windows) || !gpus.iter().any(|gpu| {
+                gpu.vendor == pengvin_core::gpu::NVIDIA && gpu.device_id().is_some_and(|id| {
+                    pengvin_gpu::vk::host::MenuFacts::resolve(gpu.vendor, id, "").tensor_cores
+                })
+            }) {
+                entries.retain(|entry| entry.key != "driver.nvidia_vulkan_preview");
+            }
             let preview = preview::stage(&resolved.settings, &driver, &gpus, install::stable_release());
             Loaded {
                 neural_candidate: neural.is_some(),

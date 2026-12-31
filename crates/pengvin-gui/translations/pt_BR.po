@@ -13503,6 +13503,15 @@ msgstr "Escolha a Radeon para o LX AMD Vulkan. Para DLSS na GeForce RTX, cadastr
 msgid "To play on GeForce RTX with DLSS, add a compatible launcher under Game engines."
 msgstr "Para jogar com DLSS na GeForce RTX, cadastre um launcher compatível em Motores do jogo."
 
+msgid "NVIDIA Vulkan (experimental)"
+msgstr "Vulkan NVIDIA (experimental)"
+
+msgid "Use the Windows driver on the selected GeForce RTX after a Vulkan device and presentation check."
+msgstr "Usa o driver do Windows na GeForce RTX selecionada após verificar o dispositivo Vulkan e a exibição do primeiro quadro."
+
+msgid "The NVIDIA Vulkan check failed. See driver-check-nvidia.txt in Logs."
+msgstr "A verificação do Vulkan NVIDIA falhou. Consulte driver-check-nvidia.txt em Logs."
+
 msgid "GENERAL"
 msgstr "GERAL"
 

@@ -115,6 +115,9 @@ enum Command {
         /// Only the graphics driver and device checks.
         #[arg(long)]
         card: bool,
+        /// Pick this Vulkan adapter for the graphics-only check.
+        #[arg(long, requires = "card", value_name = "VENDOR:DEVICE")]
+        gpu: Option<String>,
         /// Instead: how long the driver needs for each shader (SPIR-V) in this folder, one at a time.
         #[arg(long)]
         shaders: Option<PathBuf>,
@@ -522,7 +525,14 @@ fn dispatch(command: Command) -> Result<ExitCode> {
         }
         Command::Measure { request } => return benchmark::cli::measure(request),
         #[cfg(windows)]
-        Command::WinCheck { cpu_only, card, shaders, threads, ready_code, raw_descriptors, memory_speed, draw_speed, picture_speed, program_names, named } => {
+        Command::WinCheck { cpu_only, card, gpu, shaders, threads, ready_code, raw_descriptors, memory_speed, draw_speed, picture_speed, program_names, named } => {
+            if let Some(gpu) = gpu {
+                let card = pengvin_gpu::settings::Card::try_from(gpu).map_err(anyhow::Error::msg)?;
+                pengvin_gpu::settings::install(pengvin_gpu::settings::Settings {
+                    card: Some(card),
+                    ..pengvin_gpu::settings::Settings::for_tools()
+                });
+            }
             if let Some((game, named)) = program_names.as_ref().zip(named.as_ref()) {
                 pengvin_gpu::check_windows_backend().map_err(anyhow::Error::msg)?;
                 let (index, _) = pengvin_gpu::d3d12x::compile_shipped_graphics_radv(game, named).map_err(anyhow::Error::msg)?;

@@ -6,6 +6,7 @@ using System.IO.Compression;
 using System.Linq;
 using System.Reflection;
 using System.Security.Cryptography;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Win32;
@@ -160,7 +161,10 @@ internal static class Instalador
                 if (current > new Version(Package.Version))
                     throw new IOException("A pasta já tem uma edição mais recente do LX AMD.");
                 if (current == new Version(Package.Version) && File.Exists(Path.Combine(folder, Launcher)))
+                {
+                    ReserveMenuHotkey(folder);
                     return;
+                }
             }
 
             var knownDestination = File.Exists(marker)
@@ -205,6 +209,63 @@ internal static class Instalador
                 throw;
             }
             FinishOrRestore(folder, transaction);
+            ReserveMenuHotkey(folder);
+        }
+    }
+
+    private static void ReserveMenuHotkey(string folder)
+    {
+        // The supplied wardrobe mod consumes its default F5 before the LX Menu sees it.
+        const string action = "villain-wear:toggle_studio";
+        const string header = "[actions.\"" + action + "\"]";
+        const string binding = "key = \"F7\"";
+
+        var mods = Path.Combine(folder, "mods");
+        var state = Path.Combine(mods, ".pengvin");
+        var path = Path.Combine(state, "hotkeys.toml");
+        RefuseLink(mods);
+        RefuseLink(state);
+        RefuseLink(path);
+
+        var existing = File.Exists(path);
+        var config = existing ? File.ReadAllText(path) : "";
+        string updated;
+        var section = Regex.Match(config, @"(?ms)^[ \t]*" + Regex.Escape(header)
+            + @"[ \t]*(?:#[^\r\n]*)?\r?\n(?<body>.*?)(?=^[ \t]*\[|\z)");
+        if (section.Success)
+        {
+            var body = section.Groups["body"];
+            var key = Regex.Match(body.Value, @"(?m)^[ \t]*key[ \t]*=[ \t]*(?<value>[^#\r\n]+)");
+            if (!key.Success)
+                updated = config.Insert(body.Index, binding + Environment.NewLine);
+            else
+            {
+                var value = key.Groups["value"];
+                var assigned = value.Value.Trim();
+                if (assigned != "\"F5\"" && assigned != "'F5'") return;
+                updated = config.Remove(body.Index + value.Index, assigned.Length)
+                    .Insert(body.Index + value.Index, "\"F7\"");
+            }
+        }
+        else
+        {
+            if (config.Contains(action) || Regex.IsMatch(config, @"(?m)^[ \t]*actions[ \t]*="))
+                return;
+            var first = config.Length == 0 ? "" : config.TrimEnd() + Environment.NewLine + Environment.NewLine;
+            updated = first + header + Environment.NewLine + binding + Environment.NewLine;
+        }
+
+        Directory.CreateDirectory(state);
+        var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            File.WriteAllText(temporary, updated);
+            if (existing) File.Replace(temporary, path, null);
+            else File.Move(temporary, path);
+        }
+        finally
+        {
+            if (File.Exists(temporary)) File.Delete(temporary);
         }
     }
 

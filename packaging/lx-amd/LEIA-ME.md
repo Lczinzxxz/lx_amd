@@ -4,6 +4,7 @@ Abra o instalador para preparar o launcher e selecionar a sua instalação do jo
 
 ## Jogar e atualizar
 
+- **F5** abre o LX Menu. Se você ativar o Villain Wear, o atalho de roupas fica no **F7**. O instalador preserva um atalho diferente de F5 que você já tenha escolhido.
 - **Jogar** usa o perfil selecionado. **Preparar shaders** prepara o cache Vulkan do mesmo perfil, com andamento e cancelamento.
 - **Configurações → Importar e exportar** contém a importação de saves e os botões para abrir os dados e o cache. Leve a pasta inteira, incluindo `motores`, quando mover o portátil. O seletor localiza os motores instalados junto do EXE. Se o jogo estiver em outro caminho no novo PC, selecione a pasta dele.
 - **Configurações → Atualizações → Baixar atualização** abre os lançamentos do LX AMD. Execute o EXE da versão nova com o jogo e o launcher fechados.

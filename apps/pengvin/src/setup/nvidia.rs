@@ -194,6 +194,28 @@ pub(super) fn installed_models(files: &Files) -> Vec<Active> {
     }).collect()
 }
 
+#[cfg(windows)]
+pub(super) fn native_ready(
+    files: &Files,
+    verified: impl Fn(&Path, &str) -> bool,
+) -> Option<ngx::Libraries> {
+    const SR_SHA: &str = "d00b5b0ab29c3ca101b70c3a5ecb3a01b7ef33766a3383a28a18623083e6123e";
+    const RR_SHA: &str = "b49435ae346f227feafe7bbe937d88277ea0ee7323975ec06488f377fdb46cee";
+    if !files.native || !ngx::core_available() {
+        return None;
+    }
+    let folder = ngx::windows_folder().ok()?;
+    if !verified(&folder.join("nvngx_dlss.dll"), SR_SHA) {
+        return None;
+    }
+    let reconstruction = verified(&folder.join("nvngx_dlssd.dll"), RR_SHA);
+    if files.native_reconstruction().is_some() && !reconstruction {
+        return None;
+    }
+    Some(ngx::Libraries { folder, reconstruction, nvml: false })
+}
+
+#[cfg(not(windows))]
 pub(super) fn native_ready(
     files: &Files,
     verified: impl Fn(&Path, &str) -> bool,

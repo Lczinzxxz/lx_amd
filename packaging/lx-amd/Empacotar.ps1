@@ -3,7 +3,8 @@ param(
     [Parameter(Mandatory)][string]$Launcher,
     [Parameter(Mandatory)][string]$Runtime,
     [Parameter(Mandatory)][string]$LXMenu,
-    [Parameter(Mandatory)][string]$Output
+    [Parameter(Mandatory)][string]$Output,
+    [string]$NgxRuntime
 )
 $ErrorActionPreference = 'Stop'
 $source = Split-Path (Split-Path $PSScriptRoot)
@@ -27,6 +28,13 @@ foreach ($file in $files) {
 }
 foreach ($component in @('fsr4','mesa-inst','rr','xefg','xess')) {
     Copy-Item -LiteralPath (Join-Path $Runtime ('deps/' + $component)) -Destination (Join-Path $payload 'deps') -Recurse
+}
+if ($NgxRuntime) {
+    $ngx = Join-Path $payload 'deps/lx-ngx'
+    [void][IO.Directory]::CreateDirectory($ngx)
+    foreach ($file in @('lx-ngx.dll', 'nvngx_dlss.dll', 'nvngx_dlssd.dll', 'NVIDIA-DLSS-LICENSE.txt')) {
+        Copy-Item -LiteralPath (Join-Path $NgxRuntime $file) -Destination $ngx
+    }
 }
 $stock = Join-Path $Runtime 'built-in'
 $bundled = Join-Path $payload 'built-in'

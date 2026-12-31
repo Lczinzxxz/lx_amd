@@ -236,6 +236,10 @@ impl Ngx {
 
 impl Driver {
     pub fn is_proprietary_nvidia(&self, settings: &Settings) -> bool {
+        #[cfg(windows)]
+        if self.family == Family::Windows {
+            return super::driver_windows::preview_card(settings, &gpus()).is_some();
+        }
         if settings.driver.gpu.is_some_and(|card| card.vendor != NVIDIA) {
             return false;
         }
@@ -255,7 +259,11 @@ impl Driver {
     }
 
     pub fn dlss_files(&self, settings: &Settings, gpus: &[Gpu]) -> pengvin_gpu::external::dlss::Files {
+        #[cfg(windows)]
+        let (nvk, native) = (false, super::driver_windows::preview_card(settings, gpus).is_some());
+        #[cfg(not(windows))]
         let nvk = self.nvk_offers_nvx(settings);
+        #[cfg(not(windows))]
         let native = self.family == Family::Nvidia && !settings.driver.overrides_icd()
             && (nvk || self.is_proprietary_nvidia(settings))
             && Ngx::probe(gpus, nvk, crate::setup::ngx_allowed(settings, nvk)).supports(settings.driver.gpu);
@@ -281,6 +289,10 @@ impl Driver {
 
     /// How DLSS Frame Generation reaches the card: `Some(true)` through nvxrt, `None` not at all.
     pub fn dlssg_through_nvxrt(&self, settings: &Settings) -> Option<bool> {
+        // This backend uses the Linux NGX frame-generation library.
+        if cfg!(windows) {
+            return None;
+        }
         let display = &settings.display;
         settings.prepare_dlssg().then(|| {
             let nvk = self.mesa(settings) == Some(MesaDriver::Nvk);
@@ -312,9 +324,19 @@ impl Driver {
             && !crate::setup::ngx_allowed(settings, true)
     }
 
+    #[cfg(windows)]
+    pub fn dlss_refusal(&self, _: &Settings, files: &pengvin_gpu::external::dlss::Files, core: bool) -> Option<&'static str> {
+        if !files.native {
+            return Some(en("DLSS requires a GeForce RTX with the NVIDIA Vulkan preview enabled."));
+        }
+        (!core || crate::setup::ngx(files).is_none())
+            .then_some(en("The Windows NVIDIA DLSS component is missing or damaged. Repair the LX AMD installation."))
+    }
+
     /// Why DLSS can't run here. NVK has none of the arithmetic d4r needs, so only NVIDIA's libraries work on it. With
     /// NVIDIA's own driver an RTX card needs them too, unless d4r is already set up.
     /// `core`: whether NVIDIA's `libnvidia-ngx.so.1`, which loads the others, is on this PC.
+    #[cfg(not(windows))]
     pub fn dlss_refusal(&self, settings: &Settings, files: &pengvin_gpu::external::dlss::Files, core: bool) -> Option<&'static str> {
         if files.native_only() {
             return None;

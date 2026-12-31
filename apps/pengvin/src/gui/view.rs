@@ -109,7 +109,7 @@ impl Snapshot {
             let mut entries = entries(&resolved, values.current, &connectors);
             let files = driver.dlss_files(&resolved.settings, &gpus);
             let regeneration = driver.supports_ray_regeneration(&resolved.settings, &gpus);
-            let reconstruction = (regeneration || driver.family == settings::Family::Nvidia)
+            let reconstruction = (regeneration || files.native || driver.family == settings::Family::Nvidia)
                 && driver.dlss_refusal(&resolved.settings, &files, pengvin_gpu::vk::ngx::core_available()).is_none();
             let now = Now::of(&resolved.settings, regeneration, reconstruction);
             entries.retain(|entry| now.check(&entry.key) != Err(Blocked::Card));
@@ -435,7 +435,9 @@ fn entries(resolved: &Resolved, mut entries: Vec<Entry>, connectors: &[pengvin_l
             }
             shared::UPSCALER => {
                 let selected = display.upscaler;
-                if cfg!(windows) && let Shape::Choice { options, .. } = &mut entry.shape {
+                if cfg!(windows) && setup::dlss_refusal(&resolved.settings).is_some()
+                    && let Shape::Choice { options, .. } = &mut entry.shape
+                {
                     let dlss = Choice::new(&Upscaler::Dlss, "").value;
                     options.retain(|option| option.value != dlss);
                 }
@@ -451,6 +453,7 @@ fn entries(resolved: &Resolved, mut entries: Vec<Entry>, connectors: &[pengvin_l
                         }
                     }
                     _ if fsr && !fsr_path.join(DLL).is_file() => en("AMD FSR installs before launch."),
+                    Upscaler::Dlss if cfg!(windows) => en("Native NVIDIA DLSS Super Resolution on Vulkan."),
                     _ if cfg!(windows) => en("Renders lower, then upscales. FSR 4 needs a Radeon RX 6000 or newer."),
                     _ => en("Renders lower, then upscales. FSR 4 needs RDNA 2+. DLSS and XeSS install from Graphics Components."),
                 };

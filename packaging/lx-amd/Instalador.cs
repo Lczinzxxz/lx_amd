@@ -22,7 +22,7 @@ internal static class Instalador
         Launcher, "msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll", "SDL3.dll",
         "LICENSE.txt", "CREDITS.txt", "KEYBINDS.txt", "LEIA-ME.md", "config.toml", "gui.json", PayloadMarker
     };
-    private static readonly string[] GraphicsComponents = { "fsr4", "mesa-inst", "rr", "xefg", "xess" };
+    private static readonly string[] GraphicsComponents = { "fsr4", "mesa-inst", "rr", "xefg", "xess", "lx-ngx" };
 
     [STAThread]
     private static int Main(string[] args)

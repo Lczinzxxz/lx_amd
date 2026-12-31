@@ -97,9 +97,7 @@ fn probe() -> GpuCaps {
         let mut parts = v.split('.').map(str::parse::<u32>);
         Some([parts.next()?.ok()?, parts.next()?.ok()?, parts.next()?.ok()?])
     });
-    let dlss_verdict = if cfg!(windows) {
-        Verdict::no("NVIDIA DLSS is not in this build.")
-    } else if let Some(why) = crate::setup::dlss_refusal(settings) {
+    let dlss_verdict = if let Some(why) = crate::setup::dlss_refusal(settings) {
         Verdict::no(why)
     } else if settings.dlss_files(false).requested().all(|p| models.contains(&p)) {
         Verdict::ok()

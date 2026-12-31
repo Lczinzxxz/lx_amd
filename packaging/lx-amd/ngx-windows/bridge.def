@@ -1,0 +1,19 @@
+EXPORTS
+    NVSDK_NGX_VULKAN_GetFeatureInstanceExtensionRequirements
+    NVSDK_NGX_VULKAN_GetFeatureDeviceExtensionRequirements
+    NVSDK_NGX_VULKAN_RequiredExtensions
+    NVSDK_NGX_VULKAN_GetFeatureRequirements
+    NVSDK_NGX_VULKAN_GetCapabilityParameters
+    NVSDK_NGX_VULKAN_AllocateParameters
+    NVSDK_NGX_VULKAN_DestroyParameters
+    NVSDK_NGX_VULKAN_CreateFeature1
+    NVSDK_NGX_VULKAN_EvaluateFeature
+    NVSDK_NGX_VULKAN_ReleaseFeature
+    NVSDK_NGX_Parameter_SetF
+    NVSDK_NGX_Parameter_SetUI
+    NVSDK_NGX_Parameter_SetI
+    NVSDK_NGX_Parameter_SetVoidPointer
+    NVSDK_NGX_Parameter_GetULL
+    NVSDK_NGX_Parameter_GetUI
+    NVSDK_NGX_Parameter_GetI
+    NVSDK_NGX_Parameter_GetVoidPointer

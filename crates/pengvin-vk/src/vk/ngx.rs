@@ -12,6 +12,9 @@ use std::sync::OnceLock;
 
 use pengvin_probe::{Mutex, MutexGuard};
 
+#[cfg(windows)]
+mod windows;
+
 use super::cuda::{self, Architecture};
 use super::ffi::{
     PFN_vkGetDeviceProcAddr, PFN_vkGetInstanceProcAddr, VK_DRIVER_ID_MESA_NVK,
@@ -25,14 +28,40 @@ const NGX_FAIL_BASE: u32 = 0xBAD0_0000;
 #[cfg(test)]
 const NGX_FAIL_INVALID_PARAMETER: u32 = NGX_FAIL_BASE | 5;
 
+#[cfg(windows)]
+type PathChar = u16;
+#[cfg(not(windows))]
+type PathChar = u32;
+
+#[cfg(windows)]
+macro_rules! parameter {
+    ($map:ident, $name:ident, $slot:ident) => {
+        $map.functions.$name
+    };
+}
+#[cfg(not(windows))]
+macro_rules! parameter {
+    ($map:ident, $name:ident, $slot:ident) => {
+        unsafe { std::mem::transmute($map.slot($slot)) }
+    };
+}
+
 // Itanium C++ ABI vtable slot indices for `NVSDK_NGX_Parameter` (no virtual destructor).
+#[cfg(not(windows))]
 const SLOT_SET_F32: usize = 1;
+#[cfg(not(windows))]
 const SLOT_SET_U32: usize = 3;
+#[cfg(not(windows))]
 const SLOT_SET_I32: usize = 4;
+#[cfg(not(windows))]
 const SLOT_SET_PTR: usize = 7;
+#[cfg(not(windows))]
 const SLOT_GET_U64: usize = 8;
+#[cfg(not(windows))]
 const SLOT_GET_U32: usize = 11;
+#[cfg(not(windows))]
 const SLOT_GET_I32: usize = 12;
+#[cfg(not(windows))]
 const SLOT_GET_PTR: usize = 15;
 
 #[inline]
@@ -45,7 +74,7 @@ type FnNgxLogCallback = unsafe extern "C" fn(*const c_char, u32, i32);
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct NgxPathListInfo {
-    path: *const *const u32,
+    path: *const *const PathChar,
     length: u32,
 }
 
@@ -93,7 +122,7 @@ struct NgxFeatureDiscoveryInfo {
     sdk_version: u32,
     feature_id: i32,
     identifier: NgxApplicationIdentifier,
-    application_data_path: *const u32,
+    application_data_path: *const PathChar,
     feature_info: *const NgxFeatureCommonInfo,
 }
 
@@ -117,7 +146,10 @@ impl Default for NgxFeatureRequirement {
 
 #[repr(C)]
 pub(super) struct NgxParams {
+    #[cfg(not(windows))]
     vtable: *const usize,
+    #[cfg(windows)]
+    _opaque: [u8; 0],
 }
 
 #[repr(C)]
@@ -156,10 +188,13 @@ struct NgxResourceVk {
 pub(super) struct ParamMap<'a> {
     params: *mut NgxParams,
     _owner: PhantomData<&'a NgxParams>,
+    #[cfg(windows)]
+    functions: &'a windows::Parameters,
 }
 
 impl<'a> ParamMap<'a> {
     /// # Safety
+    #[cfg(not(windows))]
     /// `params` must point to a valid, non-null `NVSDK_NGX_Parameter` object alive for `'a`
     /// whose vtable follows the Itanium C++ ABI declaration order of `nvsdk_ngx_params.h`.
     pub(super) unsafe fn from_raw(params: *mut NgxParams) -> Self {
@@ -171,25 +206,26 @@ impl<'a> ParamMap<'a> {
     }
 
     #[inline]
+    #[cfg(not(windows))]
     fn slot(&self, index: usize) -> usize {
         unsafe { (*self.params).vtable.add(index).read() }
     }
 
     pub(super) fn set_f32(&self, name: &CStr, value: f32) {
         let f: unsafe extern "C" fn(*mut NgxParams, *const c_char, f32) =
-            unsafe { std::mem::transmute(self.slot(SLOT_SET_F32)) };
+            parameter!(self, set_f32, SLOT_SET_F32);
         unsafe { f(self.params, name.as_ptr(), value) };
     }
 
     pub(super) fn set_u32(&self, name: &CStr, value: u32) {
         let f: unsafe extern "C" fn(*mut NgxParams, *const c_char, u32) =
-            unsafe { std::mem::transmute(self.slot(SLOT_SET_U32)) };
+            parameter!(self, set_u32, SLOT_SET_U32);
         unsafe { f(self.params, name.as_ptr(), value) };
     }
 
     pub(super) fn set_i32(&self, name: &CStr, value: i32) {
         let f: unsafe extern "C" fn(*mut NgxParams, *const c_char, i32) =
-            unsafe { std::mem::transmute(self.slot(SLOT_SET_I32)) };
+            parameter!(self, set_i32, SLOT_SET_I32);
         unsafe { f(self.params, name.as_ptr(), value) };
     }
 
@@ -198,7 +234,7 @@ impl<'a> ParamMap<'a> {
     /// `value` must remain valid and properly aligned until NGX finishes reading it.
     pub(super) unsafe fn set_ptr(&self, name: &CStr, value: *const c_void) {
         let f: unsafe extern "C" fn(*mut NgxParams, *const c_char, *const c_void) =
-            unsafe { std::mem::transmute(self.slot(SLOT_SET_PTR)) };
+            parameter!(self, set_ptr, SLOT_SET_PTR);
         unsafe { f(self.params, name.as_ptr(), value) };
     }
 
@@ -220,7 +256,7 @@ impl<'a> ParamMap<'a> {
     fn get_u64(&self, name: &CStr) -> Option<u64> {
         let mut out = 0u64;
         let f: unsafe extern "C" fn(*const NgxParams, *const c_char, *mut u64) -> u32 =
-            unsafe { std::mem::transmute(self.slot(SLOT_GET_U64)) };
+            parameter!(self, get_u64, SLOT_GET_U64);
         let res = unsafe { f(self.params, name.as_ptr(), &mut out) };
         ngx_succeeded(res).then_some(out)
     }
@@ -228,7 +264,7 @@ impl<'a> ParamMap<'a> {
     pub(super) fn get_u32(&self, name: &CStr) -> Option<u32> {
         let mut out = 0u32;
         let f: unsafe extern "C" fn(*const NgxParams, *const c_char, *mut u32) -> u32 =
-            unsafe { std::mem::transmute(self.slot(SLOT_GET_U32)) };
+            parameter!(self, get_u32, SLOT_GET_U32);
         let res = unsafe { f(self.params, name.as_ptr(), &mut out) };
         ngx_succeeded(res).then_some(out)
     }
@@ -236,7 +272,7 @@ impl<'a> ParamMap<'a> {
     pub(super) fn get_i32(&self, name: &CStr) -> Option<i32> {
         let mut out = 0i32;
         let f: unsafe extern "C" fn(*const NgxParams, *const c_char, *mut i32) -> u32 =
-            unsafe { std::mem::transmute(self.slot(SLOT_GET_I32)) };
+            parameter!(self, get_i32, SLOT_GET_I32);
         let res = unsafe { f(self.params, name.as_ptr(), &mut out) };
         ngx_succeeded(res).then_some(out)
     }
@@ -244,7 +280,7 @@ impl<'a> ParamMap<'a> {
     pub(super) fn get_ptr(&self, name: &CStr) -> Option<*mut c_void> {
         let mut out: *mut c_void = std::ptr::null_mut();
         let f: unsafe extern "C" fn(*const NgxParams, *const c_char, *mut *mut c_void) -> u32 =
-            unsafe { std::mem::transmute(self.slot(SLOT_GET_PTR)) };
+            parameter!(self, get_ptr, SLOT_GET_PTR);
         let res = unsafe { f(self.params, name.as_ptr(), &mut out) };
         ngx_succeeded(res).then_some(out)
     }
@@ -255,7 +291,10 @@ const SUPER_SAMPLING: i32 = 1;
 const RAY_RECONSTRUCTION: i32 = 13;
 const NOT_IMPLEMENTED: u32 = NGX_FAIL_BASE | 18;
 const PROJECT: NgxProjectIdDescription = NgxProjectIdDescription {
+    #[cfg(not(windows))]
     project_id: c"861fba18-e931-4a37-a881-8aa9d324adf3".as_ptr(),
+    #[cfg(windows)]
+    project_id: c"23170bce-8455-484b-9127-28e4f7a984d0".as_ptr(),
     engine_type: 0,
     engine_version: c"1.0".as_ptr(),
 };
@@ -287,7 +326,7 @@ struct Api {
         *const c_char,
         i32,
         *const c_char,
-        *const u32,
+        *const PathChar,
         VkInstance,
         VkPhysicalDevice,
         VkDevice,
@@ -305,12 +344,18 @@ struct Api {
     release: unsafe extern "C" fn(Handle) -> u32,
     // The raw Linux export writes the remaining reference count through its second argument.
     shutdown: unsafe extern "C" fn(VkDevice, *mut u32) -> i32,
+    #[cfg(windows)]
+    params: windows::Parameters,
 }
 
 /// The library that loads NVIDIA's others.
+#[cfg(not(windows))]
 pub const CORE: &str = "libnvidia-ngx.so.1";
+#[cfg(windows)]
+pub const CORE: &str = "lx-ngx.dll";
 
 /// `own`: a folder where setup may have put the core for a PC without one.
+#[cfg(not(windows))]
 fn core(own: Option<&Path>) -> Result<(*mut c_void, PathBuf), String> {
     // Debian's own package puts it into a folder the loader does not search.
     let debian = Path::new("/usr/lib/x86_64-linux-gnu/nvidia/current").join(CORE);
@@ -319,6 +364,16 @@ fn core(own: Option<&Path>) -> Result<(*mut c_void, PathBuf), String> {
         super::dlssg::open(&place).map(|lib| (lib, place)).inspect_err(|why| { missing.get_or_insert_with(|| why.clone()); }).ok()
     });
     found.ok_or_else(|| missing.unwrap_or_default())
+}
+
+#[cfg(windows)]
+fn core(_: Option<&Path>) -> Result<(*mut c_void, PathBuf), String> {
+    windows::open()
+}
+
+#[cfg(windows)]
+pub fn windows_folder() -> Result<PathBuf, String> {
+    windows::folder()
 }
 
 fn api(own: Option<&Path>) -> Result<&'static Api, String> {
@@ -337,7 +392,7 @@ impl Api {
     fn load(own: Option<&Path>) -> Result<Self, String> {
         use super::dlssg::symbol;
         let (lib, place) = core(own)?;
-        // SAFETY: Linux NGX core exports, with the C signatures above. The loader keeps lib open.
+        // SAFETY: the platform core or versioned Windows bridge exports these C signatures.
         unsafe {
             Ok(Self {
                 place,
@@ -351,14 +406,22 @@ impl Api {
                 )?,
                 required: symbol(lib, c"NVSDK_NGX_VULKAN_RequiredExtensions")?,
                 requirements: symbol(lib, c"NVSDK_NGX_VULKAN_GetFeatureRequirements")?,
+                #[cfg(not(windows))]
                 init: symbol(lib, c"NVSDK_NGX_VULKAN_Init_ProjectID_Ext")?,
+                #[cfg(windows)]
+                init: symbol(lib, c"LxNgxInit")?,
                 capabilities: symbol(lib, c"NVSDK_NGX_VULKAN_GetCapabilityParameters")?,
                 allocate: symbol(lib, c"NVSDK_NGX_VULKAN_AllocateParameters")?,
                 destroy: symbol(lib, c"NVSDK_NGX_VULKAN_DestroyParameters")?,
                 create: symbol(lib, c"NVSDK_NGX_VULKAN_CreateFeature1")?,
                 evaluate: symbol(lib, c"NVSDK_NGX_VULKAN_EvaluateFeature")?,
                 release: symbol(lib, c"NVSDK_NGX_VULKAN_ReleaseFeature")?,
+                #[cfg(not(windows))]
                 shutdown: symbol(lib, c"NVSDK_NGX_VULKAN_Shutdown1")?,
+                #[cfg(windows)]
+                shutdown: symbol(lib, c"LxNgxShutdown")?,
+                #[cfg(windows)]
+                params: windows::Parameters::load(lib)?,
             })
         }
     }
@@ -441,15 +504,22 @@ pub(super) struct Discovery {
     reconstruction: bool,
     nvml: Option<Nvml>,
     api: &'static Api,
-    folder: Vec<u32>,
-    data: Vec<u32>,
+    folder: Vec<PathChar>,
+    data: Vec<PathChar>,
     names: Vec<CString>,
     device_name: String,
 }
 
-fn wide(path: &Path) -> Result<Vec<u32>, String> {
+#[cfg(not(windows))]
+fn wide(path: &Path) -> Result<Vec<PathChar>, String> {
     let path = path.to_str().ok_or("non-UTF-8 NGX path")?;
     Ok(path.chars().map(u32::from).chain([0]).collect())
+}
+
+#[cfg(windows)]
+fn wide(path: &Path) -> Result<Vec<PathChar>, String> {
+    use std::os::windows::ffi::OsStrExt;
+    Ok(path.as_os_str().encode_wide().chain([0]).collect())
 }
 
 impl Discovery {
@@ -713,6 +783,15 @@ struct Parameters {
 
 impl Parameters {
     fn map(&self) -> ParamMap<'_> {
+        #[cfg(windows)]
+        {
+            ParamMap {
+                params: self.raw,
+                _owner: PhantomData,
+                functions: &self.api.params,
+            }
+        }
+        #[cfg(not(windows))]
         unsafe { ParamMap::from_raw(self.raw) }
     }
 }
@@ -1046,6 +1125,7 @@ mod tests {
         assert_eq!(offset_of!(VkExtensionProperties, specVersion), 256);
     }
 
+    #[cfg(not(windows))]
     #[test]
     fn param_map_vtable_layout_0_round_trips_all_types() {
         #[repr(C)]

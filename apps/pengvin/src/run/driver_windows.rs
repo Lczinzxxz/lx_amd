@@ -88,7 +88,7 @@ fn unsupported(maker: Option<u32>, cards: &[Gpu]) -> Option<&'static str> {
     (maker == Some(NVIDIA)).then(|| if cards.iter().any(supported_amd) {
         pengvin_gui::locale::en("Choose Radeon for LX AMD Vulkan. For NVIDIA DLSS, add a compatible launcher under Game engines.")
     } else {
-        pengvin_gui::locale::en("To play on GeForce RTX with DLSS, add a compatible launcher under Game engines.")
+        pengvin_gui::locale::en("For GeForce RTX, enable the NVIDIA Vulkan preview under Hardware.")
     })
 }
 

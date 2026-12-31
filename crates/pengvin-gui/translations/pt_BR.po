@@ -9724,7 +9724,7 @@ msgstr "Pular mais que a introdução pode deixar as TVs em branco."
 
 #: apps/pengvin/src/settings.rs
 msgid "Skip Press Play"
-msgstr "Pular \"Press Play\""
+msgstr "Pular tela inicial"
 
 #: apps/pengvin/src/settings.rs
 msgid "Opens straight into the newest save, unless a key is held."
@@ -9732,7 +9732,7 @@ msgstr "Abre direto no save mais recente, a menos que uma tecla esteja pressiona
 
 #: apps/pengvin/src/settings.rs
 msgid "All Add-Ons"
-msgstr "Todos os add-ons"
+msgstr "Todos os complementos"
 
 #: apps/pengvin/src/settings.rs
 msgid "Every add-on reads as owned. Off, none does."
@@ -13634,3 +13634,129 @@ msgstr "O LX AMD procura os saves nas pastas que você adicionar e guarda uma c�
 
 msgid "Install the graphics features your card supports."
 msgstr "Instale os recursos compatíveis com a sua placa de vídeo."
+
+msgid "Apply this preset across all three graphics pages? Distance and motion blur change when you close this menu. The rest apply on next launch."
+msgstr "Aplicar este perfil às três abas de gráficos? A distância e o desfoque de movimento mudam ao fechar o menu. O restante é aplicado ao reiniciar."
+
+msgid "BENCHMARK"
+msgstr "TESTE DE DESEMPENHO"
+
+msgid "Benchmark unavailable."
+msgstr "Teste de desempenho indisponível."
+
+msgid "GAME"
+msgstr "JOGO"
+
+msgid "Capture Performance"
+msgstr "Capturar desempenho"
+
+msgid "Choose an upscaler other than Built-in TAAU."
+msgstr "Escolha um método de reconstrução diferente do TAAU integrado."
+
+msgid "Controlled by the upscaler."
+msgstr "Controlado pelo método de reconstrução."
+
+msgid "DLSS Ray Reconstruction already does this."
+msgstr "O DLSS Ray Reconstruction já aplica esse efeito."
+
+msgid "Finish Capture"
+msgstr "Encerrar captura"
+
+msgid "Finish Recording"
+msgstr "Encerrar gravação"
+
+msgid "Install DLSSNR-AMD in Graphics Components and restart."
+msgstr "Instale o DLSSNR-AMD em Componentes gráficos e reinicie."
+
+msgid "Mark This Moment"
+msgstr "Marcar este momento"
+
+msgid "Mini has no background."
+msgstr "O modo Mini tem fundo transparente."
+
+msgid "MODS"
+msgstr "MODS"
+
+msgid "Mods can register settings and hotkeys when the title starts."
+msgstr "Os mods podem registrar ajustes e atalhos quando o jogo inicia."
+
+msgid "Moment Marked"
+msgstr "Momento marcado"
+
+msgid "No mod settings or hotkeys registered."
+msgstr "Nenhum ajuste ou atalho de mod foi registrado."
+
+msgid "Not used with AMD Ray Regeneration."
+msgstr "Indisponível com AMD Ray Regeneration."
+
+msgid "Not used with DLSS Ray Reconstruction."
+msgstr "Indisponível com DLSS Ray Reconstruction."
+
+msgid "Plays a fixed scene and records performance."
+msgstr "Reproduz uma cena fixa e registra o desempenho."
+
+msgid "Record Controls"
+msgstr "Gravar comandos"
+
+msgid "Records up to 30 seconds. Shift+F3 starts or stops a capture during play."
+msgstr "Grava até 30 segundos. Use Shift+F3 para iniciar ou parar durante o jogo."
+
+msgid "Records what your buttons do in the title for up to 60 seconds, never what you type."
+msgstr "Registra os comandos do jogo por até 60 segundos. O texto digitado fica fora da gravação."
+
+msgid "Requires 3x, or Paced FSR 2x in the LX AMD launcher."
+msgstr "Requer geração 3x ou FSR 2x com controle de cadência no launcher LX AMD."
+
+msgid "Requires AMD FSR 4."
+msgstr "Requer AMD FSR 4."
+
+msgid "Requires AMD FSR."
+msgstr "Requer AMD FSR."
+
+msgid "Requires an optimized model."
+msgstr "Requer um modelo otimizado."
+
+msgid "Requires Built-in TAAU."
+msgstr "Requer o TAAU integrado."
+
+msgid "Requires Intel XeFG."
+msgstr "Requer Intel XeFG."
+
+msgid "Requires NVIDIA DLSS."
+msgstr "Requer NVIDIA DLSS."
+
+msgid "Run Benchmark"
+msgstr "Executar teste de desempenho"
+
+msgid "Save Diagnostics"
+msgstr "Salvar diagnóstico"
+
+msgid "Saves this moment for a problem report you review after playing."
+msgstr "Guarda este momento para você revisar no relatório após jogar."
+
+msgid "Set by a launch option."
+msgstr "Definido por uma opção de inicialização."
+
+msgid "This provider adds one frame per rendered frame."
+msgstr "Este método gera um quadro para cada quadro renderizado."
+
+msgid "Update DLSSNR-AMD in Graphics Components and restart."
+msgstr "Atualize o DLSSNR-AMD em Componentes gráficos e reinicie."
+
+msgid "Writes system and settings details to pengvin-menu.log."
+msgstr "Salva informações do sistema e dos ajustes em pengvin-menu.log."
+
+msgid "The DLSS runtime for Windows is unavailable. Install the NVIDIA component and enable the RTX Vulkan preview."
+msgstr "O componente DLSS do Windows está indisponível. Instale o componente NVIDIA e ative a prévia Vulkan para RTX."
+
+msgid "DLSS requires a GeForce RTX with the NVIDIA Vulkan preview enabled."
+msgstr "O DLSS requer uma GeForce RTX com a opção Vulkan NVIDIA (experimental) ativada."
+
+msgid "The Windows NVIDIA DLSS component is missing or damaged. Repair the LX AMD installation."
+msgstr "O componente NVIDIA DLSS do Windows está ausente ou danificado. Repare a instalação do LX AMD."
+
+msgid "Native NVIDIA DLSS Super Resolution on Vulkan."
+msgstr "Super Resolução NVIDIA DLSS nativa no Vulkan."
+
+msgid "For GeForce RTX, enable the NVIDIA Vulkan preview under Hardware."
+msgstr "Para usar uma GeForce RTX, ative Vulkan NVIDIA (experimental) em Hardware."

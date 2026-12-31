@@ -63,8 +63,8 @@ fn tried(settings: &Settings, cards: &[Gpu]) -> Option<Tried> {
 fn maker(settings: &Settings, cards: &[Gpu]) -> Option<u32> {
     match settings.driver.gpu {
         Some(card) => Some(card.vendor),
+        None if preview_allowed(settings) && cards.iter().any(|card| rtx_device(card).is_some()) => Some(NVIDIA),
         None if cards.iter().any(supported_amd) => Some(AMD),
-        None if settings.driver.nvidia_vulkan_preview && cards.iter().any(|card| rtx_device(card).is_some()) => Some(NVIDIA),
         None => cards.iter().max_by_key(|gpu| gpu.memory).map(|gpu| gpu.vendor),
     }
 }
@@ -83,12 +83,17 @@ fn amd(settings: &Settings, cards: &[Gpu]) -> bool {
     maker(settings, cards) == Some(AMD)
 }
 
-/// Why the title does not start on this card, whatever driver is asked for: NVIDIA's are not supported on Windows.
+/// Native NVIDIA Vulkan uses the Windows driver and requires an explicit opt-in.
+fn preview_allowed(settings: &Settings) -> bool {
+    settings.driver.nvidia_vulkan_preview && !settings.driver.overrides_icd()
+        && matches!(settings.driver.vulkan, Vulkan::Auto | Vulkan::Host)
+}
+
 fn unsupported(maker: Option<u32>, cards: &[Gpu]) -> Option<&'static str> {
-    (maker == Some(NVIDIA)).then(|| if cards.iter().any(supported_amd) {
-        pengvin_gui::locale::en("Choose Radeon for LX AMD Vulkan. For NVIDIA DLSS, add a compatible launcher under Game engines.")
+    (maker == Some(NVIDIA)).then(|| if !cards.iter().any(|card| rtx_device(card).is_some()) {
+        pengvin_gui::locale::en("The NVIDIA Vulkan preview requires a GeForce RTX.")
     } else {
-        pengvin_gui::locale::en("For GeForce RTX, enable the NVIDIA Vulkan preview under Hardware.")
+        pengvin_gui::locale::en("For GeForce RTX, enable the NVIDIA Vulkan preview under Hardware and use Automatic or the Windows driver.")
     })
 }
 
@@ -98,9 +103,7 @@ pub(super) fn refusal(settings: &Settings, cards: &[Gpu]) -> Option<&'static str
 }
 
 pub(crate) fn preview_card(settings: &Settings, cards: &[Gpu]) -> Option<Card> {
-    if !settings.driver.nvidia_vulkan_preview || maker(settings, cards) != Some(NVIDIA)
-        || settings.driver.overrides_icd() || !matches!(settings.driver.vulkan, Vulkan::Auto | Vulkan::Host)
-    {
+    if !preview_allowed(settings) || maker(settings, cards) != Some(NVIDIA) {
         return None;
     }
     let selected = settings.driver.gpu;
@@ -245,16 +248,20 @@ mod tests {
         let both = [card(AMD, "73bf", 8 << 30), card(NVIDIA, "2786", 12 << 30)];
         assert_eq!(maker(&auto, &both), Some(AMD));
         assert!(refusal(&auto, &both).is_none());
-        assert!(refusal(&auto, &both[1..]).is_some_and(|why| why.contains("Game engines")));
-        assert!(unsupported(Some(NVIDIA), &both).is_some_and(|why| why.contains("Choose Radeon")));
+        assert!(refusal(&auto, &both[1..]).is_some_and(|why| why.contains("Hardware")));
+        assert!(unsupported(Some(NVIDIA), &[card(NVIDIA, "1b80", 8 << 30)])
+            .is_some_and(|why| why.contains("requires a GeForce RTX")));
         assert_eq!(unsupported(None, &[]), None);
 
         let mut preview = Settings::default();
         preview.driver.nvidia_vulkan_preview = true;
-        assert!(preview_card(&preview, &both).is_none());
+        assert_eq!(preview_card(&preview, &both), Some(Card { vendor: NVIDIA, device: 0x2786 }));
         assert_eq!(preview_card(&preview, &both[1..]), Some(Card { vendor: NVIDIA, device: 0x2786 }));
         preview.driver.gpu = Some(Card { vendor: NVIDIA, device: 0x2786 });
         assert!(refusal(&preview, &both).is_none());
+        preview.driver.gpu = Some(Card { vendor: AMD, device: 0x73bf });
+        assert_eq!(maker(&preview, &both), Some(AMD));
+        assert!(preview_card(&preview, &both).is_none());
     }
 
     #[test]

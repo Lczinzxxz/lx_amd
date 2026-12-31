@@ -3754,7 +3754,7 @@ pub enum Keep {
 type Marks = BTreeMap<u64, (usize, usize, Keep)>;
 
 static MARKS: Mutex<(u64, Marks)> = Mutex::new((0, BTreeMap::new()));
-static TICK: AtomicU32 = AtomicU32::new(1);
+pub(crate) static TICK: AtomicU32 = AtomicU32::new(1);
 /// The ticks outside the pause menu and its pages. Those draw none of the world, which is not unused for that.
 static PLAYED: AtomicU32 = AtomicU32::new(1);
 /// Title address ranges whose memory another owner places, `(at, len)`: residency never moves the pages shown

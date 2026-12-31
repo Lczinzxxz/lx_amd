@@ -1,13 +1,17 @@
 /// Session preference supplied by the launcher before starting the title.
 /// Library users and builds without the launcher keep the English UI.
-static MENU_ZH_CN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+static MENU_LANGUAGE: std::sync::OnceLock<&str> = std::sync::OnceLock::new();
 
-pub fn set_menu_zh_cn(enabled: bool) {
-    let _ = MENU_ZH_CN.set(enabled);
+pub fn set_menu_language(code: &'static str) {
+    let _ = MENU_LANGUAGE.set(code);
 }
 
 pub fn menu_zh_cn() -> bool {
-    MENU_ZH_CN.get().copied().unwrap_or(false)
+    MENU_LANGUAGE.get().copied() == Some("zh_CN")
+}
+
+pub fn menu_pt_br() -> bool {
+    MENU_LANGUAGE.get().copied() == Some("pt_BR")
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]

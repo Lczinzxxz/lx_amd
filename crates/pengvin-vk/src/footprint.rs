@@ -218,6 +218,18 @@ static CARD: OnceLock<(u32, u32)> = OnceLock::new();
 /// Card memory asked of the driver at this moment, by all threads.
 #[cfg(windows)]
 static UNDERWAY: AtomicU64 = AtomicU64::new(0);
+/// The last tick (a tenth of a second) the gate below refused something. 0: never.
+#[cfg(windows)]
+static REFUSED: AtomicU32 = AtomicU32::new(0);
+
+/// Whether the card is full to the last MB as the gate sees it: who asks now is refused, so nothing may count as free that has yet to
+/// leave. Textures asked in vain 51120 times a minute on an 8 GB card (31 Dec).
+#[cfg(windows)]
+pub(crate) fn refuses() -> bool {
+    const FOR: u32 = 30;
+    let at = REFUSED.load(Ordering::Relaxed);
+    at != 0 && crate::um::TICK.load(Ordering::Relaxed).wrapping_sub(at) < FOR
+}
 
 /// The one gate to the card's memory on Windows. A request over the limit is not refused there: Windows takes all of ours off the card
 /// until it fits, and every program stands still for 1 to 3 s (measured, 30 Dec). So what can as well live in the PC's memory is
@@ -246,6 +258,9 @@ impl Entry {
         if times.is_power_of_two() {
             tracing::info!(whose = %tag, kb = bytes >> 10, room_mb = room >> 20, underway_mb = underway >> 20, times, goes_to_ram = waits,
                 "card memory: a request beyond what Windows allows");
+        }
+        if waits {
+            REFUSED.store(crate::um::TICK.load(Ordering::Relaxed).max(1), Ordering::Relaxed);
         }
         (!waits).then_some(entry)
     }

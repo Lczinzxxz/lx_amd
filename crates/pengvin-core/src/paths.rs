@@ -80,11 +80,20 @@ pub fn photos() -> PathBuf {
     data_home().join("photos")
 }
 
+/// The resolved cache location that the launcher passes to Windows workers.
+#[cfg(windows)]
+pub const WINDOWS_CACHE_ENV: &str = "LX_AMD_CACHE_HOME";
+
 pub fn cache_home() -> PathBuf {
     #[cfg(not(windows))]
     { xdg("XDG_CACHE_HOME", ".cache") }
     #[cfg(windows)]
-    { home().join("cache") }
+    {
+        std::env::var_os(WINDOWS_CACHE_ENV)
+            .map(PathBuf::from)
+            .filter(|base| base.is_absolute())
+            .unwrap_or_else(|| home().join("cache"))
+    }
 }
 
 pub fn state_home() -> PathBuf {

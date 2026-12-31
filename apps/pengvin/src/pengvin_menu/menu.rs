@@ -179,6 +179,8 @@ pub fn sidebar_label_override(node: usize) -> Option<(&'static [u8], bool)> {
         return Some((
             if pengvin_core::hud::menu_zh_cn() {
                 c"退出游戏".to_bytes_with_nul()
+            } else if pengvin_core::hud::menu_pt_br() {
+                c"Sair do jogo".to_bytes_with_nul()
             } else {
                 EXIT_LABEL_CSTR
             },
@@ -1075,6 +1077,7 @@ fn submit_prompt(submit: extern "win64" fn(usize, u8, usize, u8), mgr: usize, by
 fn save_prompt_desc(template: &[u8; PROMPT_DESC_LEN], key: u64, label: &[u8], binding: u16, order: u32) -> [u8; PROMPT_DESC_LEN] {
     let mut bytes = *template;
     bytes[0..8].copy_from_slice(&key.to_le_bytes());
+    let translated;
     let label = if pengvin_core::hud::menu_zh_cn() {
         match label {
             b"Load" => "读取".as_bytes(),
@@ -1085,6 +1088,9 @@ fn save_prompt_desc(template: &[u8; PROMPT_DESC_LEN], key: u64, label: &[u8], bi
             b"Reset Key" => "恢复默认".as_bytes(),
             _ => label,
         }
+    } else if pengvin_core::hud::menu_pt_br() {
+        translated = super::save_names::worded(&String::from_utf8_lossy(label));
+        translated.as_bytes()
     } else {
         label
     };
@@ -1281,6 +1287,8 @@ unsafe extern "win64" fn hk_ui_prompt_submit(mgr: usize, is_new: u8, desc: usize
         let slot = unsafe { std::ptr::read_volatile((desc + 0x38) as *const [u8; 16]) };
         let exit_label = if pengvin_core::hud::menu_zh_cn() {
             "退出游戏".as_bytes()
+        } else if pengvin_core::hud::menu_pt_br() {
+            "SAIR DO JOGO".as_bytes()
         } else {
             b"EXIT GAME"
         };

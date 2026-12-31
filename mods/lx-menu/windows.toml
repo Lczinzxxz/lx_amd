@@ -1,0 +1,7 @@
+name = "LX Menu"
+version = "2.0.0"
+author = "LX AMD"
+description = "F5 abre o menu no modo história. Jogador, armas, veículos, guarda-roupa, teleporte, clima e mundo."
+library = "lx_menu.dll"
+enabled = false
+requires = ["vise"]

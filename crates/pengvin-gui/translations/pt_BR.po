@@ -13760,3 +13760,93 @@ msgstr "Super Resolução NVIDIA DLSS nativa no Vulkan."
 
 msgid "For GeForce RTX, enable the NVIDIA Vulkan preview under Hardware."
 msgstr "Para usar uma GeForce RTX, ative Vulkan NVIDIA (experimental) em Hardware."
+
+msgid "SAVES"
+msgstr "SALVAMENTOS"
+
+msgid "PLAYTHROUGH"
+msgstr "CAMPANHA"
+
+msgid "Choose a playthrough to see its saves."
+msgstr "Escolha uma campanha para ver seus salvamentos."
+
+msgid "New Playthrough"
+msgstr "Nova campanha"
+
+msgid "Makes a new, empty playthrough."
+msgstr "Cria uma campanha vazia."
+
+msgid "Rename Playthrough"
+msgstr "Renomear campanha"
+
+msgid "Renames this playthrough."
+msgstr "Altera o nome desta campanha."
+
+msgid "No saves yet"
+msgstr "Nenhum salvamento"
+
+msgid "Use Start Playthrough to begin its story here."
+msgstr "Use Iniciar campanha para começar a história aqui."
+
+msgid "LOAD SAVE"
+msgstr "CARREGAR SALVAMENTO"
+
+msgid "Load this save? Progress since your last save is lost."
+msgstr "Carregar este salvamento? O progresso após o último salvamento será perdido."
+
+msgid "YES"
+msgstr "SIM"
+
+msgid "NO"
+msgstr "NÃO"
+
+msgid "Save Game"
+msgstr "Salvar jogo"
+
+msgid "Saves your current progress to a new slot. A save made during a mission loads from its start."
+msgstr "Salva seu progresso em um novo espaço. Ao carregar um salvamento feito durante uma missão, ela volta ao início."
+
+msgid "DELETE SAVE"
+msgstr "EXCLUIR SALVAMENTO"
+
+msgid "Delete this save?"
+msgstr "Excluir este salvamento?"
+
+msgid "Start Playthrough"
+msgstr "Iniciar campanha"
+
+msgid "Starts the story from the beginning in this playthrough."
+msgstr "Começa a história do início nesta campanha."
+
+msgid "START PLAYTHROUGH"
+msgstr "INICIAR CAMPANHA"
+
+msgid "Start the story from the beginning? Progress since your last save is lost."
+msgstr "Começar a história do início? O progresso após o último salvamento será perdido."
+
+msgid "Reset Key"
+msgstr "Redefinir tecla"
+
+msgid "Install VISE to enable the LX Menu."
+msgstr "Instale o VISE para ativar o LX Menu."
+
+msgid "Radeon RX 6000 or newer · GeForce RTX preview"
+msgstr "Radeon RX 6000 ou superior · GeForce RTX em prévia"
+
+msgid "The NVIDIA Vulkan preview requires a GeForce RTX."
+msgstr "A prévia Vulkan da NVIDIA exige uma GeForce RTX."
+
+msgid "For GeForce RTX, enable the NVIDIA Vulkan preview under Hardware and use Automatic or the Windows driver."
+msgstr "Para GeForce RTX, ative a prévia Vulkan da NVIDIA em Hardware e use Automático ou o driver do Windows."
+
+msgid "Limited virtual memory"
+msgstr "Memória virtual limitada"
+
+msgid "Available RAM and paging can limit texture streaming. Close heavy apps and check the system-managed page file on your SSD."
+msgstr "A RAM e a paginação disponíveis podem limitar o carregamento de texturas. Feche programas pesados e confira o arquivo de paginação gerenciado pelo Windows no SSD."
+
+msgid "Saved {time}"
+msgstr "Salvo em {time}"
+
+msgid "{label}, saved {time}"
+msgstr "{label}, salvo em {time}"

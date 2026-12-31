@@ -12,9 +12,17 @@ const PIECE: usize = 256 << 20;
 /// What stays free to promise: a piece of ours goes back as soon as less is left.
 const FREE: u64 = 3 << 30;
 
+/// Headroom observed in the 1440p title, including the driver's commit.
+pub const NEEDED: u64 = 28 << 30;
+
+pub fn within_reach() -> u64 {
+    let [_, now, grows] = room();
+    now.saturating_add(grows)
+}
+
 /// How many pieces are taken so that `most` bytes can be promised, of which `now` can be already and `grows` by a larger page file.
 fn pieces(most: u64, now: u64, grows: u64) -> usize {
-    if now >= most || grows < PIECE as u64 { 0 } else { (most.min(now.saturating_add(grows)) / PIECE as u64) as usize }
+    if now >= most || grows < PIECE as u64 { 0 } else { (most.min(now.saturating_add(grows).saturating_sub(FREE)) / PIECE as u64) as usize }
 }
 
 /// Sees to it that `most` bytes can be promised from here on. What is taken for it is never touched, so it holds no RAM, and it is
@@ -61,7 +69,7 @@ mod tests {
         const GIB: u64 = 1 << 30;
         assert_eq!(pieces(24 * GIB, 39 * GIB, 20 * GIB), 0);
         assert_eq!(pieces(24 * GIB, 13 * GIB, 30 * GIB), 96);
-        assert_eq!(pieces(24 * GIB, 13 * GIB, 4 * GIB), 68);
+        assert_eq!(pieces(24 * GIB, 13 * GIB, 4 * GIB), 56);
         assert_eq!(pieces(24 * GIB, 13 * GIB, 0), 0);
     }
 }

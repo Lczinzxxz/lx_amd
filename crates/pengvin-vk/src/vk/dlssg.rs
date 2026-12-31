@@ -1607,8 +1607,12 @@ struct Stats {
     asked: u64,
     unasked: u64,
     /// Presents whose timing record was asked for and not read yet: id, when the present began, generated, and
-    /// whether the present just before it was timed too.
-    inflight: std::collections::VecDeque<(u64, Instant, bool, bool)>,
+    /// whether the present just before it was timed too, its place
+    /// in its batch, and whether it lay in the screen's buffer already.
+    inflight: std::collections::VecDeque<(u64, Instant, bool, bool, usize, bool)>,
+    /// From the present's start to the screen by place in the batch: the first four, and those not copied ahead.
+    by_place: [Gaps; 4],
+    not_ahead: Gaps,
     /// The next timed present does not follow another: there was a flush, where pacing may have paused, or a present
     /// without a timing record.
     apart: bool,
@@ -1630,6 +1634,8 @@ struct Stats {
     overrun: Duration,
     /// The wait batches were to keep for the next late one.
     cushion: Gaps,
+    /// What frames waited past their turn for the slowest place ([`Level`]).
+    level: Gaps,
     /// How far past their turn batches completed, for those that did: what the gap before a generated frame grew by.
     late_by: Gaps,
     /// What each step of a batch grew by for its lateness or the cushion, for the batches stretched.
@@ -1858,6 +1864,72 @@ impl Overrun {
     }
 }
 
+/// How long the frames of a batch recently took from their present to the screen, by their place in it. The card is busy
+/// with the title's next frame in the same way each time, so one place is shown a millisecond or two after the others: a
+/// long and a short gap in every batch. The quicker places wait for the slowest.
+#[derive(Default)]
+struct Level {
+    places: [Place; Self::PLACES],
+    /// Frames in a batch. With another number each place falls elsewhere in the title's frame.
+    batch: usize,
+}
+
+/// The last few of one place, and their median, smoothed (seconds).
+#[derive(Default)]
+struct Place {
+    last: std::collections::VecDeque<f64>,
+    took: Option<f64>,
+}
+
+impl Level {
+    const PLACES: usize = 4;
+    const MEDIAN_OF: usize = 9;
+
+    fn observe(&mut self, place: usize, took: Duration) {
+        let Some(at) = self.places.get_mut(place).filter(|_| took < Overrun::PAUSE) else { return };
+        if at.last.len() == Self::MEDIAN_OF {
+            at.last.pop_front();
+        }
+        at.last.push_back(took.as_secs_f64());
+        if at.last.len() < Self::MEDIAN_OF {
+            return;
+        }
+        let mut sorted = [0.0; Self::MEDIAN_OF];
+        for (dst, &src) in sorted.iter_mut().zip(at.last.iter()) {
+            *dst = src;
+        }
+        sorted.sort_by(f64::total_cmp);
+        let took = sorted[Self::MEDIAN_OF / 2];
+        at.took = Some(at.took.map_or(took, |before| before + (took - before) / 16.0));
+    }
+
+    /// The batches have `frames` frames from here on.
+    fn batch_of(&mut self, frames: usize) {
+        if self.batch != frames {
+            *self = Self { batch: frames, ..Self::default() };
+        }
+    }
+
+    /// How long the frame at `place` waits past its turn. A quarter of a step at most: it is latency.
+    fn wait(&self, place: usize, step: Duration) -> Duration {
+        let Some(places) = self.places.get(..self.batch).filter(|places| places.len() > 1) else { return Duration::ZERO };
+        let mut slowest = 0.0f64;
+        for at in places {
+            let Some(took) = at.took else { return Duration::ZERO };
+            slowest = slowest.max(took);
+        }
+        let own = places.get(place).and_then(|at| at.took).unwrap_or(slowest);
+        Duration::from_secs_f64(slowest - own).min(step / 4)
+    }
+}
+
+/// (Test) `PENGVIN_TEST_LEVEL=0`: each frame goes out at its turn, whatever its place.
+fn levels() -> bool {
+    static ASKED: std::sync::LazyLock<bool> =
+        std::sync::LazyLock::new(|| cfg!(windows) && !std::env::var("PENGVIN_TEST_LEVEL").is_ok_and(|asked| asked == "0"));
+    *ASKED
+}
+
 /// How long real and generated frames recently took from their present to the screen, smoothed (seconds). A generated
 /// frame is presented as its batch completes, on an idle card, the real one while the card renders the next title frame,
 /// where the compositor's drawing takes longer. Even present calls then make uneven gaps on the screen.
@@ -1942,6 +2014,9 @@ struct PacerState {
     late: Duration,
     overrun: Overrun,
     on_screen: OnScreen,
+    level: Level,
+    /// The next present's place in its batch.
+    place: usize,
     stats: Stats,
 }
 
@@ -2268,6 +2343,7 @@ impl Pacer {
         state.late = late;
         state.stats.step = step;
         state.stats.squeezed += (shown - kept) as u64;
+        state.level.batch_of(shown);
         if generated.is_empty() {
             state.stats.plain += 1;
         }
@@ -2364,7 +2440,10 @@ impl Pacer {
                 }
                 (slot, period, early)
             });
-            let at = slot.as_ref().map_or(due, |(slot, ..)| slot.at);
+            // Past its turn, which the frames behind it still go by. A frame ahead of its time or in a refresh of its own is
+            // not shown by when it is presented.
+            let level = if slot.is_none() && !ahead && levels() { state.level.wait(state.place, front.step) } else { Duration::ZERO };
+            let at = slot.as_ref().map_or(due + level, |(slot, ..)| slot.at);
             if now < at && self.hold_next(&mut state, at - now) {
                 continue;
             }
@@ -2391,6 +2470,7 @@ impl Pacer {
             } else if let Some(p) = state.queue.pop_front() {
                 let start = Instant::now();
                 state.stats.forced += u64::from(ahead);
+                state.stats.level.add(level, None);
                 self.present(&mut state, &p);
                 if !p.step.is_zero() {
                     state.last_slot = slot.as_ref().map(|(slot, period, _)| (p.swapchain, *period, slot.start));
@@ -2400,13 +2480,15 @@ impl Pacer {
                 // would carry the rounding error from a late slot into the next deadline.
                 let apart = start + state.min_gap(p.swapchain).min(p.step);
                 state.apart = Some(apart);
+                // The turns stay where they were: what this one waited past its own is not the next one's.
+                let turn = apart.checked_sub(level).unwrap_or(apart);
                 state.next_due = Some(if ahead {
                     apart
                 } else if let Some((slot, ..)) = slot {
                     slot.next_due
                 } else {
-                    state.late += apart.saturating_duration_since(due + p.step);
-                    (due + p.step).max(apart)
+                    state.late += turn.saturating_duration_since(due + p.step);
+                    (due + p.step).max(turn)
                 });
                 self.gone.notify_all();
             }
@@ -2453,7 +2535,7 @@ impl Pacer {
             }
         }
         let refresh = state.refresh(p.swapchain);
-        Self::settle_outcomes(&mut state.stats, &mut state.on_screen, &mut state.kind, refresh);
+        Self::settle_outcomes(&mut state.stats, &mut state.on_screen, &mut state.level, &mut state.kind, refresh);
         let stats = &mut state.stats;
         stats.presents += 1;
         stats.generated += u64::from(p.generated);
@@ -2508,6 +2590,9 @@ impl Pacer {
                 step_ms = s.step.as_secs_f64() * 1e3,
                 overrun_ms = s.overrun.as_secs_f64() * 1e3,
                 cushion_ms = ms(&s.cushion),
+                level_ms = ms(&s.level),
+                to_screen_by_place_ms = s.by_place.iter().filter(|g| g.count > 0).map(ms).collect::<Vec<_>>().join(", "),
+                not_copied_ahead_ms = ms(&s.not_ahead),
                 late_by_ms = ms(&s.late_by),
                 stretched_ms = ms(&s.stretched),
                 shortened_ms = ms(&s.shortened),
@@ -2528,13 +2613,13 @@ impl Pacer {
     }
 
     /// Matches the timing records read back since the last present with the presents that asked for them.
-    fn settle_outcomes(stats: &mut Stats, on_screen: &mut OnScreen, kind: &mut RefreshKind, refresh: Option<Duration>) {
+    fn settle_outcomes(stats: &mut Stats, on_screen: &mut OnScreen, level: &mut Level, kind: &mut RefreshKind, refresh: Option<Duration>) {
         for (id, outcome) in super::shown::outcomes() {
             while stats.inflight.front().is_some_and(|&(asked, ..)| asked < id) {
                 stats.inflight.pop_front();
                 stats.last_out = None;
             }
-            let Some((_, start, generated, follows)) = stats.inflight.pop_front().filter(|&(asked, ..)| asked == id) else {
+            let Some((_, start, generated, follows, place, ahead)) = stats.inflight.pop_front().filter(|&(asked, ..)| asked == id) else {
                 stats.last_out = None;
                 continue;
             };
@@ -2548,6 +2633,13 @@ impl Pacer {
                     let took = out.saturating_duration_since(start);
                     stats.to_screen[usize::from(generated)].add(took, None);
                     on_screen.observe(generated, took);
+                    if let Some(by_place) = stats.by_place.get_mut(place) {
+                        by_place.add(took, None);
+                    }
+                    if !ahead {
+                        stats.not_ahead.add(took, None);
+                    }
+                    level.observe(place, took);
                     if let Some(period) = refresh {
                         kind.observe(start, out, period);
                     }
@@ -2598,13 +2690,15 @@ impl Pacer {
         }
         if let Some(id) = asked {
             let follows = !state.stats.apart;
+            let (place, ahead) = (state.place, p.held.is_some());
             let inflight = &mut state.stats.inflight;
             if inflight.len() >= 512 {
                 inflight.pop_front();
             }
-            inflight.push_back((id, start, p.generated, follows));
+            inflight.push_back((id, start, p.generated, follows, place, ahead));
         }
         state.stats.apart = asked.is_none();
+        state.place = if p.generated { state.place + 1 } else { 0 };
         self.after_present(state, p, r)
     }
 
@@ -2745,6 +2839,7 @@ impl Pacer {
         state.late = Duration::ZERO;
         state.overrun = Overrun::default();
         state.on_screen = OnScreen::default();
+        state.level = Level::default();
         state.kind.last = None;
         self.gone.notify_all();
     }
@@ -4053,6 +4148,48 @@ impl Drop for Generator {
     /// A generator dropped without `destroy` still ends its pacing thread.
     fn drop(&mut self) {
         self.stop_pacing();
+    }
+}
+
+#[cfg(test)]
+mod level_tests {
+    use super::*;
+
+    const STEP: Duration = Duration::from_micros(8333);
+
+    fn after(batches: u32, took: &[u64]) -> Level {
+        let mut level = Level::default();
+        level.batch_of(took.len());
+        for _ in 0..batches {
+            for (place, &us) in took.iter().enumerate() {
+                level.observe(place, Duration::from_micros(us));
+            }
+        }
+        level
+    }
+
+    fn waits(level: &Level) -> Vec<u128> {
+        (0..level.batch).map(|place| (level.wait(place, STEP).as_micros() + 5) / 10 * 10).collect()
+    }
+
+    #[test]
+    fn the_quicker_places_wait_for_the_slowest() {
+        assert_eq!(waits(&after(20, &[1200, 2500, 700])), [1300, 0, 1800]);
+        assert_eq!(waits(&after(20, &[900, 900])), [0, 0]);
+        // Nothing before each place is known, and never more than a quarter of a step.
+        assert_eq!(waits(&after(5, &[1200, 2500, 700])), [0, 0, 0]);
+        assert_eq!(waits(&after(20, &[500, 9000])), [2080, 0]);
+    }
+
+    #[test]
+    fn a_spike_moves_nothing_and_another_batch_is_learned_anew() {
+        let mut level = after(20, &[1000, 1000, 1000]);
+        level.observe(1, Duration::from_millis(18));
+        level.observe(1, Duration::from_millis(18));
+        assert_eq!(waits(&level), [0, 0, 0]);
+        let mut level = after(20, &[1200, 2500, 700]);
+        level.batch_of(2);
+        assert_eq!(waits(&level), [0, 0]);
     }
 }
 

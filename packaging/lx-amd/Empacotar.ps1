@@ -3,6 +3,8 @@ param(
     [Parameter(Mandatory)][string]$Launcher,
     [Parameter(Mandatory)][string]$Runtime,
     [Parameter(Mandatory)][string]$LXMenu,
+    [Parameter(Mandatory)][string]$LXMenuNative,
+    [Parameter(Mandatory)][string]$Vise,
     [Parameter(Mandatory)][string]$Output,
     [string]$NgxRuntime
 )
@@ -52,8 +54,14 @@ New-Item -ItemType Directory -Path $menuPackage | Out-Null
 Copy-Item -LiteralPath $LXMenu -Destination (Join-Path $menuPackage 'lx_menu.dll')
 $menuSource = Join-Path $source 'mods/lx-menu'
 Copy-Item -LiteralPath (Join-Path $menuSource 'icon.png') -Destination $menuPackage
-$menuManifest = [IO.File]::ReadAllText((Join-Path $menuSource 'mod.toml')).Replace('liblx_menu.so','lx_menu.dll')
-[IO.File]::WriteAllText((Join-Path $menuPackage 'mod.toml'),$menuManifest)
+Copy-Item -LiteralPath (Join-Path $menuSource 'windows.toml') -Destination (Join-Path $menuPackage 'mod.toml')
+$natives = Join-Path $menuPackage 'natives'
+New-Item -ItemType Directory -Path $natives | Out-Null
+Copy-Item -LiteralPath $LXMenuNative -Destination (Join-Path $natives 'lx_menu.asi')
+foreach ($license in @('LICENSE-LIF', 'LICENSE-KEROSENE.txt')) {
+    Copy-Item -LiteralPath (Join-Path $menuSource "classic/lif/$license") -Destination $natives
+}
+Copy-Item -LiteralPath $Vise -Destination (Join-Path $bundledMods 'vise/vise.dll') -Force
 Copy-Item -LiteralPath $Launcher -Destination (Join-Path $payload 'LX AMD.exe')
 foreach ($file in @('LEIA-ME.md', 'gui.json', 'config.toml')) {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $payload
@@ -84,3 +92,8 @@ $icon = Join-Path $source 'apps/pengvin/build/lx-amd.ico'
     "/resource:$zip,lx_amd.zip" "/out:$outputPath" $metadata (Join-Path $PSScriptRoot 'Instalador.cs')
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 Get-FileHash -LiteralPath $outputPath -Algorithm SHA256
+# This directory is created in the output folder above, for this build only.
+if ([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($work)) -eq $outputDir -and
+    [IO.Path]::GetFileName($work) -match '^\.empacotar-[0-9a-f]{32}$') {
+    Remove-Item -LiteralPath $work -Recurse -Force
+}

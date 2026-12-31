@@ -1,0 +1,27 @@
+; ViceHook exports (upstream 0.3.2, plus getPadState from the larp-support branch), for building Kerosene without a ViceHook build of your own.
+; build.bat turns this into ViceHook.lib with MSVC's lib.exe.
+LIBRARY ViceHook.dll
+EXPORTS
+    scriptRegister
+    scriptUnregister
+    scriptWait
+    nativeInit
+    nativePush64
+    nativeCall
+    nativeExists
+    keyboardHandlerRegister
+    keyboardHandlerUnregister
+    blockGameInput
+    getPadState
+    drawRect
+    drawText
+    createTexture
+    drawImage
+    showNotification
+    spawnObject
+    spawnVehicle
+    spawnPed
+    getGameVersion
+    getHookVersion
+    logLine
+    getGameBase

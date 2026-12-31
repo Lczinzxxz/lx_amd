@@ -798,6 +798,9 @@ void CompatOverlayState::render(const vise_draw_api_v1* draw,
     };
     std::array<Canvas, max_memory_textures> canvases{};
     std::vector<uint8_t> rgba;
+    const bool draw_text_pixels =
+        draw->size >= offsetof(vise_draw_api_v1, draw_text_px) + sizeof(draw->draw_text_px) &&
+        draw->draw_text_px != nullptr;
     const bool has_abi110_grad =
         draw->size >= offsetof(vise_draw_api_v1, draw_rect_gradient) + sizeof(draw->draw_rect_gradient) &&
         draw->draw_rect_gradient != nullptr;
@@ -859,9 +862,8 @@ void CompatOverlayState::render(const vise_draw_api_v1* draw,
             draw->draw_rect(draw->ctx, cmd.x * vw, cmd.y * vh, cmd.w * vw, cmd.h * vh,
                             r, g, b, a, 0.0f);
         } else if ((cmd.kind == CommandKind::text || cmd.kind == CommandKind::text_styled) &&
-                   draw->draw_text) {
-            // VISE draw_text uses font_scale relative to ~16px base font.
-            const float font_scale = std::max(0.25f, (cmd.size_or_opacity * vh) / 16.0f);
+                   (draw_text_pixels || draw->draw_text)) {
+            const float pixels = std::max(4.0f, cmd.size_or_opacity * vh);
             const vise_str_view_t view{cmd.text.data(), cmd.text.size()};
             float draw_x = cmd.x * vw;
             if (cmd.kind == CommandKind::text_styled && cmd.w > 0.0f) {
@@ -870,8 +872,15 @@ void CompatOverlayState::render(const vise_draw_api_v1* draw,
                 else if (cmd.align == VISE_TEXT_ALIGN_RIGHT)
                     draw_x += cmd.w * vw;
             }
-            draw->draw_text(draw->ctx, draw_x, cmd.y * vh, view, font_scale,
-                            r, g, b, a, cmd.align);
+            if (draw_text_pixels) {
+                const int weight = cmd.font == 1 ? VISE_TEXT_WEIGHT_BOLD : cmd.font == 2
+                    ? VISE_TEXT_WEIGHT_SEMIBOLD : VISE_TEXT_WEIGHT_REGULAR;
+                draw->draw_text_px(draw->ctx, draw_x, cmd.y * vh, view, pixels, weight,
+                                   r, g, b, a, cmd.align);
+            } else {
+                draw->draw_text(draw->ctx, draw_x, cmd.y * vh, view, pixels / 16.0f,
+                                r, g, b, a, cmd.align);
+            }
         } else if (cmd.kind == CommandKind::line && draw->draw_line) {
             if (cmd.points.size() == 4u) {
                 draw->draw_line(draw->ctx, cmd.points[0] * vw, cmd.points[1] * vh,

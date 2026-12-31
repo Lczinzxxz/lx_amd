@@ -1034,6 +1034,14 @@ impl Plan {
         let (game, mut notes) = Self::inspect(&resolved.settings, &resolved.file, &driver, bus.as_ref())?;
         let scope = limited(&mut notes).map_err(|failure| vec![failure])?;
         let mut settings = resolved.settings.clone();
+        #[cfg(windows)]
+        if driver.is_proprietary_nvidia(&settings)
+            && matches!(resolved.origins.of("dev.unified_nvidia"), Source::Default)
+        {
+            // Use the copied title-memory path for the Windows RTX preview. The native NGX
+            // upscaler is chosen separately. Set this before deriving the shader cache key.
+            settings.dev.unified_nvidia = false;
+        }
         let flagged_off = |key, on: bool| !on && matches!(resolved.origins.of(key), Source::Flag(_));
         let queues_in_turns = driver.queues_in_turns(&settings, &gpus)
             && !flagged_off("experiments.recording_async_compute", settings.experiments.recording_async_compute)

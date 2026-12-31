@@ -1,5 +1,5 @@
 name = "LX Menu"
-version = "1.0.0"
+version = "2.0.0"
 author = "LX AMD"
 description = "F5 abre o LX Menu na história. Jogador, veículos, teleporte, clima e mundo."
 library = "liblx_menu.so"

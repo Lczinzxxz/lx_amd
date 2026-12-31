@@ -433,6 +433,13 @@ pub(crate) fn warnings(settings: &Settings) -> Vec<(&'static str, &'static str)>
     if fitted().is_some_and(|gb| gb < ENOUGH_GB) {
         found.push((en("Less than 16 GB of RAM"), en("Expect stutter, or the title closing by itself.")));
     }
+    let reach = pengvin_linux::page_file::within_reach();
+    if reach != 0 && reach < pengvin_linux::page_file::NEEDED {
+        found.push((
+            en("Limited virtual memory"),
+            en("Available RAM and paging can limit texture streaming. Close heavy apps and check the system-managed page file on your SSD."),
+        ));
+    }
     found
 }
 

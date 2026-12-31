@@ -394,6 +394,7 @@ pub struct ModFile {
     pub manifest_author: String,
     pub manifest_version: String,
     pub manifest_description: String,
+    pub requires: Vec<String>,
     pub problem: String,
     /// Its programs may use the network: its `mod.toml` asks, and it has a library to start them.
     pub network: bool,
@@ -452,6 +453,7 @@ pub fn inventory(root: &Path) -> Result<Vec<ModFile>> {
         manifest_name: item.manifest_name.unwrap_or_default(),
         manifest_author: item.author,
         manifest_version: item.version,
+        requires: item.requires,
         manifest_description: item.description,
         problem: match item.status {
             ModStatus::Failed(reason) => reason,

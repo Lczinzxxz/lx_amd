@@ -681,6 +681,8 @@ impl Driver {
         for (key, value) in &settings.driver.env {
             set(key.as_str(), value.clone());
         }
+        #[cfg(windows)]
+        set(pengvin_core::paths::WINDOWS_CACHE_ENV, settings.paths.cache.to_string_lossy().into_owned());
         if self.family == Family::Nvidia
             && !nvk
             && !env.contains_key(NVIDIA_CACHE_COMPATIBILITY)

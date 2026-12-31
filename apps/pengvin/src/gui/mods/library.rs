@@ -463,6 +463,14 @@ pub(super) fn toggle(root: &Path, relative: &str, enable: bool) -> Result<PathBu
     // Re-discover at click time. Never build a path directly from a UI string or stale profile.
     let item = rediscover(root, relative, |item| item.enabled != enable)?;
     let mod_id = item.mod_id.as_deref().context(en("Rename this file in the file manager."))?;
+    if cfg!(windows) && enable && mod_id == "lx-menu" && item.requires.iter().any(|id| id == "vise") {
+        let vise = mods::inventory(root)?.into_iter()
+            .find(|candidate| candidate.mod_id.as_deref() == Some("vise") && candidate.packaged)
+            .context(en("Install VISE to enable the LX Menu."))?;
+        if !vise.enabled {
+            mods::save_enabled_override(root, "vise", true)?;
+        }
+    }
     let kerosene = enable && super::kerosene::carries_kerosene(&inspect_path(&item.path)?.1);
     let target = if item.packaged {
         item.path.clone()

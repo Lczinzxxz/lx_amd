@@ -316,7 +316,8 @@ fn detail(save: &StorySave) -> String {
 /// The text of one of the tab's own hashes.
 pub(super) fn text(hash: u32) -> Option<&'static [u8]> {
     if hash & 0xffff_0000 == TEXT {
-        return STATIC.iter().find(|&&(h, _)| h == hash).map(|&(_, text)| intern(text));
+        let (_, text) = STATIC.iter().find(|&&(h, _)| h == hash)?;
+        return Some(intern(&worded(text)));
     }
     let row = (hash & ((1 << ROW_BITS) - 1)) as usize;
     let tab = TAB.lock().unwrap_or_else(|e| e.into_inner());

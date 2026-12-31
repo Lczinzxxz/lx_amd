@@ -362,7 +362,6 @@ pub fn override_choice_text(node: usize, text_addr: usize) -> Option<&'static [u
     }
 
     if matches!(s, "Off" | "On" | "Auto")
-        && pengvin_core::hud::menu_zh_cn()
         && matches!(
             ACTIVE_TAB_ID.load(Ordering::Acquire),
             TAB_GENERAL_ID

@@ -2801,7 +2801,7 @@ impl VkContext {
             std::sync::LazyLock::new(|| std::env::var("PENGVIN_TEST_REST_AHEAD").ok().and_then(|mib| mib.parse().ok()).unwrap_or(384u64) << 20);
         static ALLOWANCE: std::sync::Mutex<crate::um::allowance::Allowance> = std::sync::Mutex::new(crate::um::allowance::Allowance::new());
         let (budget, steady) = ALLOWANCE.lock().unwrap_or_else(|held| held.into_inner()).see(ours.budget, std::time::Instant::now());
-        let leaves = if steady { crate::um::resting::resting().saturating_sub(out[0]).min(*AHEAD) } else { 0 };
+        let leaves = if steady && !crate::footprint::refuses() { crate::um::resting::resting().saturating_sub(out[0]).min(*AHEAD) } else { 0 };
         let used = (ours.used + out[2..].iter().sum::<u64>()).saturating_sub(leaves);
         if steady && budget.saturating_sub(ours.used) < crate::um::unread::FULL {
             crate::um::unread::card_is_full();

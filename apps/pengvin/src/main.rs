@@ -388,7 +388,9 @@ fn started() -> ExitCode {
         reserve_heap();
     }
     #[cfg(windows)]
-    pengvin_core::driver_cache::prepare();
+    if std::env::var_os(pengvin_core::paths::WINDOWS_CACHE_ENV).is_some() {
+        pengvin_core::driver_cache::prepare();
+    }
     let _logging = crate::logging::init();
     #[cfg(windows)]
     own_dlls_windows::say();
@@ -396,7 +398,7 @@ fn started() -> ExitCode {
     if window.is_some() {
         let prefs = gui::preferences::Preferences::load().ok();
         let code = prefs.as_ref().map_or("", |p| p.language());
-        pengvin_core::hud::set_menu_zh_cn(pengvin_gui::locale::chosen(code).code == "zh_CN");
+        pengvin_core::hud::set_menu_language(pengvin_gui::locale::chosen(code).code);
     }
     pengvin_linux::sys::register_exit_flush(crate::logging::flush);
     pengvin_linux::crash::register_log_pending(

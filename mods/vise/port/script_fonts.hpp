@@ -2,8 +2,8 @@
 
 // Fonts scripts load with vise.ui.load_font, the way the Windows overlay keeps them (Dx12ImGuiOverlay::load_font,
 // rebuild_custom_fonts, push_font, measure_text, draw_text_ex): load_font only checks the file and hands out a
-// handle; the next overlay frame rebuilds one Dear ImGui font atlas with every loaded font (default glyph ranges,
-// U+0020..U+00FF, UTF-8 text) and the font draws from then on. Until then, or when the rebuild fails, the handle
+// handle; the next overlay frame rebuilds one Dear ImGui font atlas with every loaded font (Basic Latin,
+// Latin-1, Latin Extended-A, general punctuation, euro and arrows; UTF-8 text) and the font draws from then on. Until then, or when the rebuild fails, the handle
 // has no font: push_font refuses it, measure_text gives 0 x 0 and draw_text_ex draws in the current font, as there.
 //
 // The atlas goes to the GPU as one PengVIn canvas; text is laid out glyph by glyph like ImFont::RenderText and drawn
@@ -435,6 +435,13 @@ private:
         ImFont* default_font = nullptr;
         if (const uint32_t wanted = weights_wanted_.load(std::memory_order_acquire); wanted != 0u)
             add_typeface(*atlas, wanted, text_fonts, default_font);
+        static constexpr ImWchar custom_ranges[] = {
+            0x0020, 0x017F, // Basic Latin + Latin Supplement + Latin Extended-A
+            0x2000, 0x206F, // General Punctuation
+            0x20AC, 0x20AC, // Euro Sign
+            0x2190, 0x2193, // Arrows
+            0,
+        };
         std::vector<ImFont*> fonts(entries.size(), nullptr);
         for (std::size_t i = 0u; i < entries.size(); ++i) {
             std::vector<uint8_t> bytes = read_file(entries[i].path);
@@ -447,7 +454,8 @@ private:
                 continue;
             std::copy(bytes.begin(), bytes.end(), static_cast<uint8_t*>(owned));
             ImFontConfig cfg{};
-            fonts[i] = atlas->AddFontFromMemoryTTF(owned, static_cast<int>(bytes.size()), entries[i].size_px, &cfg);
+            fonts[i] = atlas->AddFontFromMemoryTTF(owned, static_cast<int>(bytes.size()), entries[i].size_px, &cfg,
+                                                   custom_ranges);
             if (!fonts[i])
                 log("load_font: Dear ImGui refused " + entries[i].path);
         }

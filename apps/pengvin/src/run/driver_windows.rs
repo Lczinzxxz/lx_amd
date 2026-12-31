@@ -8,6 +8,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use pengvin_core::gpu::{AMD, Gpu, NVIDIA, gpus};
+use pengvin_gpu::vk::host::{MenuFacts, Rdna};
 use serde::{Deserialize, Serialize};
 
 use super::driver::Driver;
@@ -61,8 +62,15 @@ fn tried(settings: &Settings, cards: &[Gpu]) -> Option<Tried> {
 fn maker(settings: &Settings, cards: &[Gpu]) -> Option<u32> {
     match settings.driver.gpu {
         Some(card) => Some(card.vendor),
+        None if cards.iter().any(supported_amd) => Some(AMD),
         None => cards.iter().max_by_key(|gpu| gpu.memory).map(|gpu| gpu.vendor),
     }
+}
+
+fn supported_amd(card: &Gpu) -> bool {
+    card.vendor == AMD && card.device_id().is_some_and(|id| {
+        matches!(MenuFacts::resolve(AMD, id, "").rdna, Rdna::Rdna2 | Rdna::Rdna3 | Rdna::Rdna4)
+    })
 }
 
 fn amd(settings: &Settings, cards: &[Gpu]) -> bool {
@@ -71,11 +79,15 @@ fn amd(settings: &Settings, cards: &[Gpu]) -> bool {
 
 /// Why the title does not start on this card, whatever driver is asked for: NVIDIA's are not supported on Windows.
 fn unsupported(maker: Option<u32>, cards: &[Gpu]) -> Option<&'static str> {
-    (maker == Some(NVIDIA)).then(|| if cards.iter().any(|gpu| gpu.vendor == AMD) {
-        "WingVIn doesn't support NVIDIA cards. Choose your AMD card under Graphics Card in the settings."
+    (maker == Some(NVIDIA)).then(|| if cards.iter().any(supported_amd) {
+        pengvin_gui::locale::en("Choose Radeon for LX AMD Vulkan. For NVIDIA DLSS, add a compatible launcher under Game engines.")
     } else {
-        "WingVIn doesn't support NVIDIA cards. It needs an AMD Radeon RX 6000 series card or newer."
+        pengvin_gui::locale::en("To play on GeForce RTX with DLSS, add a compatible launcher under Game engines.")
     })
+}
+
+pub(super) fn refusal(settings: &Settings, cards: &[Gpu]) -> Option<&'static str> {
+    unsupported(maker(settings, cards), cards)
 }
 
 /// `Ok`: PengVIn's driver; `Err`: why it is the card's own. An AMD card never gets AMD's own: the title is slow and broken
@@ -87,7 +99,7 @@ pub(super) fn ours(settings: &Settings, cards: &[Gpu]) -> Result<(), String> {
 /// Before a launch: tries the driver if this pair has not been seen to run yet. `Err` is what the player is told.
 pub(crate) fn make_sure(settings: &Settings) -> Result<(), String> {
     let cards = gpus();
-    if let Some(why) = unsupported(maker(settings, &cards), &cards) {
+    if let Some(why) = refusal(settings, &cards) {
         tracing::error!("the chosen card is an NVIDIA one: the title is not started");
         return Err(why.to_owned());
     }
@@ -189,14 +201,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn nvidia_cards_do_not_start_the_title() {
-        let card = |vendor, memory| Gpu { vendor, memory, ..gpus().into_iter().next().expect("a card to copy") };
+    fn automatic_vulkan_uses_a_compatible_radeon_on_a_hybrid_pc() {
+        let card = |vendor, device: &str, memory| Gpu {
+            sysfs: PathBuf::new(), vendor, device: device.to_owned(),
+            revision: String::new(), boot: false, memory,
+        };
         let auto = Settings::default();
-        let both = [card(AMD, 1 << 30), card(NVIDIA, 8 << 30)];
-        assert!(unsupported(maker(&auto, &both), &both).is_some_and(|why| why.contains("Choose your AMD card")));
-        assert!(unsupported(maker(&auto, &both[1..]), &both[1..]).is_some_and(|why| why.contains("needs an AMD")));
-        let small_nvidia = [card(AMD, 16 << 30), card(NVIDIA, 8 << 30)];
-        assert_eq!(unsupported(maker(&auto, &small_nvidia), &small_nvidia), None);
+        let both = [card(AMD, "73bf", 8 << 30), card(NVIDIA, "2786", 12 << 30)];
+        assert_eq!(maker(&auto, &both), Some(AMD));
+        assert!(refusal(&auto, &both).is_none());
+        assert!(refusal(&auto, &both[1..]).is_some_and(|why| why.contains("Game engines")));
+        assert!(unsupported(Some(NVIDIA), &both).is_some_and(|why| why.contains("Choose Radeon")));
         assert_eq!(unsupported(None, &[]), None);
     }
 

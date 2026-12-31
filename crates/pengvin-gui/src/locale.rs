@@ -34,11 +34,14 @@ impl Language {
     }
 
     pub fn translate(&self, source: &str) -> String {
-        if let Some(text) = self.messages.get(source) {
-            return text.clone();
+        if source.contains("WingVIn") {
+            let old = source.replace("WingVIn", "PengVIn");
+            let text = self.messages.get(source).or_else(|| self.messages.get(&old));
+            return text.map_or_else(|| source.replace("WingVIn", "LX AMD"), |local| {
+                local.replace("PengVIn", "LX AMD").replace("WingVIn", "LX AMD")
+            });
         }
-        // Ours: our name stands where the messages have PengVIn's.
-        self.messages.get(&source.replace("WingVIn", "PengVIn")).map_or_else(|| source.into(), |text| text.replace("PengVIn", "WingVIn"))
+        self.messages.get(source).map_or_else(|| source.into(), Clone::clone)
     }
 }
 

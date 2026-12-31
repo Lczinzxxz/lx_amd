@@ -557,6 +557,12 @@ impl Driver {
     }
 
     pub fn problem(&self, settings: &Settings) -> Option<String> {
+        #[cfg(windows)]
+        if self.family == Family::Windows
+            && let Some(reason) = super::driver_windows::refusal(settings, &gpus())
+        {
+            return Some(reason.to_owned());
+        }
         if let Some(version) = self.outdated(settings) {
             return Some(format!("NVIDIA driver {version} is too old. Install {NVIDIA_OLDEST} or newer."));
         }
@@ -598,6 +604,10 @@ impl Driver {
             Family::Radv => {
                 set("RADV_EXPERIMENTAL", "transfer_queue".to_owned());
                 set("radv_gfx12_hiz_wa", "partial".to_owned());
+                #[cfg(windows)]
+                if super::pc_windows::windows_build().is_some_and(|build| build < 22000) {
+                    set("PV_OLD_BINDS", "1".to_owned());
+                }
                 #[cfg(windows)]
                 if let entry @ 1.. = super::driver_windows::entry(settings) {
                     set(pengvin_core::gpu::ENTRY, entry.to_string());

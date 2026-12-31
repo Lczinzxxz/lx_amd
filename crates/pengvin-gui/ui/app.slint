@@ -42,7 +42,7 @@ export global Nav {
     out property <string> left-shoulder: root.controller-family == ControllerFamily.play-station || root.controller-family == ControllerFamily.steam ? "L1" : root.controller-family == ControllerFamily.nintendo ? "L" : "LB";
     out property <string> right-shoulder: root.controller-family == ControllerFamily.play-station || root.controller-family == ControllerFamily.steam ? "R1" : root.controller-family == ControllerFamily.nintendo ? "R" : "RB";
 }
-export struct LxEngine { label: string, location: string, available: bool, removable: bool }
+export struct LxEngine { label: string, help: string, available: bool }
 export struct PreviousBuild { id: string, short: string, date: string, subject: string, notes: string }
 export enum UpdateStage { sync, verify, build, install }
 // `detail-value` fills the only placeholder in `detail`; `count` is the English "{done} of {total} tasks", filled
@@ -112,7 +112,7 @@ export global App {
     out property <int> main-tab: root.page == Page.experiments ? 0 : root.page == Page.mods ? 3 : root.page == Page.benchmark || root.page == Page.details ? 4 : root.page == Page.home || root.page == Page.photos || root.page == Page.engines ? 2 : 1;
     in property <Activity> activity;
     in property <bool> switching-profile;
-    out property <bool> free: root.activity == Activity.idle && !Replay.busy && !root.switching-profile && !Mods.assets-busy && !Mods.build-busy && !root.cleaning && !root.lx-engines-installing;
+    out property <bool> free: root.activity == Activity.idle && !Replay.busy && !root.switching-profile && !Mods.assets-busy && !Mods.build-busy && !root.cleaning;
     // What earlier builds and old run logs take on disk, as "18.1 GB"; "" when there is nothing to remove.
     in property <string> space-builds;
     in property <string> space-logs;
@@ -487,12 +487,6 @@ export global App {
     callback set-update-source(int, string, int, string);
     callback refresh();
     in property <[LxEngine]> lx-engines;
-    in property <bool> lx-dxr-installed;
-    in property <bool> lx-direto-installed;
-    in property <bool> lx-engines-installing;
-    in property <string> lx-engines-progress;
-    in property <string> lx-engines-error;
-    callback install-lx-engines();
     callback add-lx-engine();
     callback remove-lx-engine(int);
     callback open-lx-engine(int);
@@ -795,9 +789,10 @@ component ProfileSwitcher inherits Pressable {
     min-width: 120px; preferred-width: min(name.preferred-width + Ink.space-8 + Ink.space-5, 240px); max-width: 240px; horizontal-stretch: 0;
     property <int> popup-token: -1;
     property <bool> menu-open: Ink.active-popup != 0 && Ink.active-popup == root.popup-token;
+    property <string> active-name: App.default-profile ? Locale.t("Default") : App.profile;
     feedback: false;
     focus-ring: false;
-    accessible-role: combobox; accessible-label: Locale.fill(Locale.t("Profile {name}"), "name", App.profile);
+    accessible-role: combobox; accessible-label: Locale.fill(Locale.t("Profile {name}"), "name", root.active-name);
     activate => { root.popup-token = Ink.popup-seq; Ink.popup-seq += 1; Ink.active-popup = root.popup-token; menu.show(); Ink.popup-shown(); }
     Rectangle {
         border-radius: 18px;
@@ -809,7 +804,7 @@ component ProfileSwitcher inherits Pressable {
         HorizontalLayout {
             padding-left: Ink.space-3 + 2px; padding-right: Ink.space-3; spacing: Ink.space-2;
             Rectangle { width: 8px; for p in App.profiles: Dot { visible: p.active; colour: p.colour; y: (parent.height - self.height) / 2; } }
-            name := Text { text: App.profile; color: Ink.text; font-size: Ink.label-size; font-weight: Ink.semibold; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+            name := Text { text: root.active-name; color: Ink.text; font-size: Ink.label-size; font-weight: Ink.semibold; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
             VerticalLayout { alignment: center; Glyph { name: "chevron-down"; colour: Ink.muted;
                 transform-rotation: root.menu-open ? 180deg : 0deg; animate transform-rotation { duration: Motion.moderate; easing: Motion.ease-out; enabled: Ink.motion; } } }
         }
@@ -848,14 +843,14 @@ component ProfileSwitcher inherits Pressable {
                         spacing: 2px; alignment: start;
                         for p[i] in App.profiles: Pressable {
                             height: 40px; enabled: App.free;
-                            accessible-role: AccessibleRole.list-item; accessible-label: p.name; accessible-item-selected: p.active;
+                            accessible-role: AccessibleRole.list-item; accessible-label: i == 0 ? Locale.t("Default") : p.name; accessible-item-selected: p.active;
                             activate => { root.leave(); App.select-profile(i); }
                             Rectangle {
                                 border-radius: Ink.control-radius - 2px; background: p.active ? Ink.selected : transparent;
                                 HorizontalLayout {
                                     padding-left: Ink.space-3; padding-right: Ink.space-3; spacing: Ink.space-3;
                                     VerticalLayout { alignment: center; Dot { colour: p.colour; } }
-                                    Text { text: p.name; color: App.free ? Ink.text : Ink.disabled; font-size: Ink.label-size; font-weight: p.active ? Ink.semibold : Ink.regular; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                                    Text { text: i == 0 ? Locale.t("Default") : p.name; color: App.free ? Ink.text : Ink.disabled; font-size: Ink.label-size; font-weight: p.active ? Ink.semibold : Ink.regular; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
                                     if p.active: VerticalLayout { alignment: center; Glyph { name: "check"; colour: Ink.accent; } }
                                 }
                             }
@@ -3498,38 +3493,12 @@ component WelcomeComponent inherits Rectangle {
 }
 
 // The first run: five steps on one quiet page, nothing written until Finish.
-component GameEngineSetup inherits VerticalLayout {
-    in property <bool> show-heading: true;
-    property <bool> complete: App.lx-dxr-installed && App.lx-direto-installed;
-    spacing: Ink.space-2;
-    Row {
-        title: root.show-heading ? Locale.t("Game engines") : Locale.t("Portable engines");
-        help: App.lx-engines-progress != "" ? Locale.t(App.lx-engines-progress)
-            : root.complete ? Locale.t("LX AMD Vulkan, LX DXR and LX Direto are installed.")
-            : Locale.t("LX AMD Vulkan is included. Install LX DXR and LX Direto in this portable folder.");
-        divider: false;
-        control-width: 180px;
-        Action {
-            label: App.lx-engines-installing ? Locale.t("Installing…") : root.complete ? Locale.t("Installed") : Locale.t("Install all");
-            icon: root.complete ? "check" : "download";
-            enabled: App.free && !root.complete;
-            activate => { App.install-lx-engines(); }
-        }
-    }
-    if App.lx-engines-error != "": Text {
-        text: App.lx-engines-error;
-        wrap: word-wrap;
-        color: Ink.bad;
-        font-size: Ink.caption-size;
-    }
-}
-
 component WelcomePage inherits Rectangle {
     callback window-action(WindowAction);
     property <int> steps: 5;
     property <int> installed: App.steps-installed;
     property <bool> updating: App.activity == Activity.updating;
-    property <bool> can-continue: !root.updating && !App.lx-engines-installing && (App.welcome-step != 0 || App.welcome-game-ok);
+    property <bool> can-continue: !root.updating && (App.welcome-step != 0 || App.welcome-game-ok);
     background: Ink.page;
     border-radius: Ink.window-radius;
     TouchArea {}
@@ -3665,7 +3634,6 @@ component WelcomePage inherits Rectangle {
                             content-height: components.preferred-height;
                             components := VerticalLayout { alignment: start;
                                 padding-left: Ink.space-4; padding-right: Ink.space-4;
-                                if App.windows: GameEngineSetup { }
                                 for step[i] in App.steps: WelcomeComponent { item: step; divider: i < App.steps.length - 1; }
                                 if App.steps.length == 0: Caption { text: Locale.t("Choose the title folder first."); }
                             }
@@ -3837,19 +3805,18 @@ component EnginesPage inherits ScrollView {
         Card {
             VerticalLayout {
                 padding: Ink.space-4; spacing: Ink.space-3;
-                GameEngineSetup { show-heading: false; }
-                Row { title: "LX AMD · Vulkan";
+                Row { title: "LX AMD · Vulkan"; help: Locale.t("AMD Radeon RX 6000 or newer");
                     Action { label: Locale.t("Play"); icon: "play"; enabled: App.ready && App.free;
                         activate => { App.play(); } }
                 }
                 for engine[index] in App.lx-engines: Row {
-                    title: Locale.t(engine.label); help: engine.available ? engine.location : Locale.t("This launcher's file is missing.");
+                    title: Locale.t(engine.label); help: engine.available ? Locale.t(engine.help) : Locale.t("This launcher's file is missing.");
                     control-width: 190px;
                     HorizontalLayout {
                         spacing: Ink.space-2;
                         Action { label: Locale.t("Open launcher"); enabled: engine.available && App.free;
                             activate => { App.open-lx-engine(index); } }
-                        if engine.removable: Action { label: Locale.t("Remove"); kind: ActionKind.quiet; enabled: App.free;
+                        Action { label: Locale.t("Remove"); kind: ActionKind.quiet; enabled: App.free;
                             activate => { App.remove-lx-engine(index); } }
                     }
                 }
@@ -3883,9 +3850,9 @@ component UpdatesPage inherits ScrollView {
     property <string> title: App.local-build ? (root.busy ? Locale.t(App.job) : App.checking ? Locale.t("Checking for updates") : root.failed ? Locale.t("LX AMD update failed") : App.update-offer != "" ? Locale.t("Update available") : root.current ? Locale.t("LX AMD is up to date") : Locale.t("LX AMD updates")) : root.restoring ? Locale.fill(Locale.t("Roll back to build {build}?"), "build", App.previous-builds[root.selected].short)
         : root.busy ? (App.stopping ? Locale.t("Cancelling update") : Locale.t(App.job))
         : App.update-message != "" ? Locale.t(App.update-message) : App.restart-offered ? Locale.t("Restart to use the installed build")
-        : App.by-nix ? Locale.t("Nix updates this build") : !App.has-install ? (App.windows ? "WingVIn" : Locale.t("WingVIn is not installed")) : App.update-offer != "" ? Locale.t("Update available")
+        : App.by-nix ? Locale.t("Nix updates this build") : !App.has-install ? (App.windows ? "LX AMD" : Locale.t("WingVIn is not installed")) : App.update-offer != "" ? Locale.t("Update available")
         : root.failed ? Locale.t("Couldn’t check for updates") : App.checking || (root.unasked && App.asking-for-updates) ? Locale.t("Checking for updates")
-        : root.current ? Locale.t("WingVIn is up to date") : root.unasked ? Locale.t("Not checked for updates yet") : "WingVIn";
+        : root.current ? Locale.t("WingVIn is up to date") : root.unasked ? Locale.t("Not checked for updates yet") : "LX AMD";
     property <string> detail: App.local-build && !root.busy ? (root.failed ? Locale.t(root.error) : App.update-offer != "" ? App.version + "  →  " + App.update-offer : App.version) : root.restoring
             ? Locale.fill(Locale.fill(App.windows ? "{date} · {subject}" : Locale.t("{date} · {subject}. Older builds may not support channel switching."), "date", App.previous-builds[root.selected].date), "subject", App.previous-builds[root.selected].subject)
         : root.busy ? (App.update-progress.detail-value == "" ? Locale.t(App.update-progress.detail) : Locale.fill(Locale.t(App.update-progress.detail), "", App.update-progress.detail-value)) : root.failed ? Locale.t(root.error) : !App.has-install ? Locale.fill(Locale.t(App.running), "", App.running-value) : "";

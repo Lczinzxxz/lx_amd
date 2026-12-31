@@ -503,15 +503,17 @@ fn fallback(s: &str) -> String {
 }
 
 pub(super) fn translate(s: &str) -> String {
-    if !pengvin_core::hud::menu_zh_cn() {
-        return s.to_owned();
-    }
+    let localize: fn(&str) -> String = if pengvin_core::hud::menu_zh_cn() {
+        line
+    } else {
+        super::super::save_names::worded
+    };
     s.split('\n')
         .map(|part| {
             if let Some(rest) = part.strip_prefix("[i] ") {
-                format!("[i] {}", line(rest))
+                format!("[i] {}", localize(rest))
             } else {
-                line(part)
+                localize(part)
             }
         })
         .collect::<Vec<_>>()
@@ -519,12 +521,9 @@ pub(super) fn translate(s: &str) -> String {
 }
 
 pub(super) fn label(raw: &'static [u8]) -> &'static [u8] {
-    if !pengvin_core::hud::menu_zh_cn() {
-        return raw;
-    }
     let Ok(s) = std::str::from_utf8(raw.strip_suffix(b"\0").unwrap_or(raw)) else {
         return raw;
     };
-    let zh = translate(s);
-    if zh == s { raw } else { super::intern(&zh) }
+    let label = translate(s);
+    if label == s { raw } else { super::intern(&label) }
 }

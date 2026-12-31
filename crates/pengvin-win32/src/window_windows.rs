@@ -251,6 +251,7 @@ const WM_KILLFOCUS: u32 = 0x0008;
 const WM_SETCURSOR: u32 = 0x0020;
 const WM_SYSCOMMAND: u32 = 0x0112;
 const HTCLIENT: u32 = 1;
+const VK_RETURN: usize = 0x0d;
 const VK_F4: usize = 0x73;
 const SC_KEYMENU: usize = 0xF100;
 const SC_SCREENSAVE: usize = 0xF140;
@@ -535,6 +536,13 @@ unsafe extern "system" fn wnd_proc(hwnd: *mut c_void, msg: u32, wparam: usize, l
         WM_SYSCOMMAND if matches!(wparam & 0xFFF0, SC_KEYMENU | SC_SCREENSAVE | SC_MONITORPOWER) => 0,
         // Alt+F4 closes, as everywhere.
         WM_SYSKEYDOWN if wparam == VK_F4 => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+        WM_SYSKEYDOWN if wparam == VK_RETURN && lparam & (1 << 29) != 0 => {
+            // Bit 30 is set by Windows for repeats while Enter is still down.
+            if lparam & (1 << 30) == 0 && let Some(current) = fullscreen() {
+                set_fullscreen(!current);
+            }
+            0
+        }
         WM_KEYDOWN | WM_SYSKEYDOWN => {
             if !altgr_ctrl(wparam, lparam) {
                 let vk = message_key(wparam, lparam);

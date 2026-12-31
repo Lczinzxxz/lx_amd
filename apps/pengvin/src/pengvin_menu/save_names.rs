@@ -589,7 +589,7 @@ pub(super) fn take_boot_slot() -> Option<u32> {
 }
 
 /// `text` in the launcher's language, as the picker's labels are.
-fn worded(text: &str) -> String {
+pub(super) fn worded(text: &str) -> String {
     #[cfg(feature = "launcher")]
     {
         static LANGUAGE: std::sync::OnceLock<&'static pengvin_gui::locale::Language> = std::sync::OnceLock::new();

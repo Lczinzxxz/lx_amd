@@ -125,8 +125,13 @@ fn string(key: &str, value: &str) -> Option<String> {
     (status == 0).then(|| text(&found)).filter(|found| !found.is_empty())
 }
 
+const VERSION: &str = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion";
+
+pub(crate) fn windows_build() -> Option<u32> {
+    string(VERSION, "CurrentBuildNumber")?.parse().ok()
+}
+
 pub fn windows() -> String {
-    const VERSION: &str = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion";
     let build = string(VERSION, "CurrentBuildNumber").unwrap_or_default();
     let name = if build.parse::<u32>().is_ok_and(|build| build >= 22000) { "Windows 11" } else { "Windows 10" };
     let release = string(VERSION, "DisplayVersion").unwrap_or_default();

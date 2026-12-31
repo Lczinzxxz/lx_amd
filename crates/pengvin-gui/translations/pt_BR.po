@@ -13491,6 +13491,99 @@ msgstr "Escolha um executável ou o launcher do LX DXR."
 msgid "This launcher's file is missing."
 msgstr "O arquivo deste launcher não foi encontrado."
 
+msgid "AMD Radeon RX 6000 or newer"
+msgstr "AMD Radeon RX 6000 ou mais recente"
+
+msgid "DirectX 12 · Radeon and GeForce RTX with DLSS on RTX"
+msgstr "DirectX 12 · Radeon e GeForce RTX, com DLSS nas RTX"
+
+msgid "Choose Radeon for LX AMD Vulkan. For NVIDIA DLSS, add a compatible launcher under Game engines."
+msgstr "Escolha a Radeon para o LX AMD Vulkan. Para DLSS na GeForce RTX, cadastre um launcher compatível em Motores do jogo."
+
+msgid "To play on GeForce RTX with DLSS, add a compatible launcher under Game engines."
+msgstr "Para jogar com DLSS na GeForce RTX, cadastre um launcher compatível em Motores do jogo."
+
+msgid "GENERAL"
+msgstr "GERAL"
+
+msgid "DISPLAY"
+msgstr "TELA"
+
+msgid "GRAPHICS"
+msgstr "GRÁFICOS"
+
+msgid "KEYBOARD"
+msgstr "TECLADO"
+
+msgid "INPUT"
+msgstr "CONTROLES"
+
+msgid "ADVANCED GRAPHICS"
+msgstr "GRÁFICOS AVANÇADOS"
+
+msgid "CUSTOM GRAPHICS"
+msgstr "GRÁFICOS PERSONALIZADOS"
+
+msgid "QUALITY OF LIFE"
+msgstr "QUALIDADE DE VIDA"
+
+msgid "OVERLAYS"
+msgstr "SOBREPOSIÇÕES"
+
+msgid "DIAGNOSTICS"
+msgstr "DIAGNÓSTICOS"
+
+msgid "REPORT A PROBLEM"
+msgstr "RELATAR UM PROBLEMA"
+
+msgid "LX AMD Version"
+msgstr "Versão do LX AMD"
+
+msgid "Graphics Device"
+msgstr "Placa de vídeo"
+
+msgid "EXIT GAME"
+msgstr "SAIR DO JOGO"
+
+msgid "Are you sure you want to exit the game?"
+msgstr "Quer sair do jogo?"
+
+msgid "CONFIRM"
+msgstr "CONFIRMAR"
+
+msgid "CANCEL"
+msgstr "CANCELAR"
+
+msgid "RESOLUTION"
+msgstr "RESOLUÇÃO"
+
+msgid "Apply this resolution?"
+msgstr "Aplicar esta resolução?"
+
+msgid "This resolution takes effect on the next launch. Save it?"
+msgstr "A resolução será aplicada na próxima abertura. Salvar?"
+
+msgid "APPLY PRESET"
+msgstr "APLICAR PREDEFINIÇÃO"
+
+msgid "RESTART REQUIRED"
+msgstr "REINÍCIO NECESSÁRIO"
+
+msgid "Save changes that require a restart?"
+msgstr "Salvar as alterações que exigem reinício?"
+
+msgid "If you restart now, you will lose all progress since your last save."
+msgstr "Ao reiniciar agora, você perde o progresso desde o último salvamento."
+
+msgid "CONTINUE"
+msgstr "CONTINUAR"
+
+msgid "RESTART NOW"
+msgstr "REINICIAR AGORA"
+
+msgid "NEXT LAUNCH"
+msgstr "PRÓXIMA ABERTURA"
+
 msgid "Close the game before opening another engine."
 msgstr "Feche o jogo antes de abrir outro motor."
 

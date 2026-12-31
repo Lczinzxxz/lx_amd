@@ -1,12 +1,10 @@
-//! Open launchers registered on this PC and install the ones maintained in the portable folder.
-
-mod install;
+//! Optional launchers registered explicitly by the player.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::rc::Rc;
 
-use super::{App, en, post, s, view, worded};
+use super::{App, en, s, view, worded};
 
 fn legacy(file: &Path) -> bool {
     file.file_name()
@@ -30,73 +28,41 @@ fn ready(file: &Path) -> bool {
 struct Entry {
     file: PathBuf,
     available: bool,
-    managed: bool,
 }
 
 impl App {
     fn engine_entries(&self) -> Vec<Entry> {
-        let root = pengvin_core::paths::home();
-        let mut entries: Vec<_> = install::engines(&root)
-            .into_iter()
-            .filter(|(_, installed)| *installed)
-            .map(|(file, available)| Entry {
-                file,
-                available,
-                managed: true,
-            })
-            .collect();
-        let state = self.state.borrow();
-        for file in state.preferences.lx_launchers() {
-            if !entries.iter().any(|entry| {
-                entry
-                    .file
-                    .as_os_str()
-                    .eq_ignore_ascii_case(file.as_os_str())
-            }) {
-                entries.push(Entry {
-                    file: file.clone(),
-                    available: ready(file),
-                    managed: false,
-                });
-            }
-        }
-        entries
+        self.state.borrow().preferences.lx_launchers().iter()
+            .map(|file| Entry { file: file.clone(), available: ready(file) })
+            .collect()
     }
 
     fn fill_engines(&self) {
-        let root = pengvin_core::paths::home();
         let app = self.app();
-        let [(_, dxr), (_, direto)] = install::engines(&root);
-        app.set_lx_dxr_installed(dxr);
-        app.set_lx_direto_installed(direto);
         let entries = self
             .engine_entries()
             .into_iter()
             .map(|engine| {
                 let file = &engine.file;
                 let label = if legacy(file) {
-                    if !engine.managed && dxr {
-                        en("LX DXR (registered)")
-                    } else {
-                        "LX DXR"
-                    }
+                    "LX DXR"
                 } else if is_lx_direto(file) {
-                    if !engine.managed && direto {
-                        en("LX Direto (registered)")
-                    } else {
-                        "LX Direto"
-                    }
+                    "LX Direto"
                 } else {
                     file.file_stem()
                         .unwrap_or_default()
                         .to_str()
                         .unwrap_or("Launcher")
                 };
+                let help = if legacy(file) || is_lx_direto(file) {
+                    s(en("DirectX 12 · Radeon and GeForce RTX with DLSS on RTX"))
+                } else {
+                    s(&file.to_string_lossy())
+                };
                 pengvin_gui::LxEngine {
                     label: s(label),
-                    location: s(&file.to_string_lossy()),
+                    help,
                     available: engine.available,
-                    removable: !engine.managed,
                 }
             })
             .collect();
@@ -109,51 +75,9 @@ impl App {
             .nth(usize::try_from(index).ok()?)
     }
 
-    fn install_engines(&self) {
-        let app = self.app();
-        if !app.get_free() || crate::run::session::run_locked(&pengvin_core::paths::state_home()) {
-            return;
-        }
-        app.set_lx_engines_installing(true);
-        app.set_lx_engines_error(s(""));
-        app.set_lx_engines_progress(s(en("Preparing game engines…")));
-        std::thread::spawn(|| {
-            let result = install::install_all(&pengvin_core::paths::home(), |progress| {
-                post(move |me| {
-                    let detail = match progress {
-                        install::Progress::Download(name, received, size) => worded(
-                            &me.ui,
-                            en("Downloading {engine} · {percent}%"),
-                            &[
-                                ("engine", name),
-                                ("percent", &(received * 100 / size).to_string()),
-                            ],
-                        ),
-                        install::Progress::Extract(name) => {
-                            worded(&me.ui, en("Installing {engine}…"), &[("engine", name)])
-                        }
-                    };
-                    me.app().set_lx_engines_progress(s(detail));
-                });
-            });
-            post(move |me| {
-                let app = me.app();
-                app.set_lx_engines_installing(false);
-                app.set_lx_engines_progress(s(""));
-                if let Err(error) = result {
-                    app.set_lx_engines_error(s(error));
-                }
-                me.fill_engines();
-            });
-        });
-    }
-
     pub(super) fn wire_engines(self: &Rc<Self>) {
         self.fill_engines();
         let app = self.app();
-        let me = self.clone();
-        app.on_install_lx_engines(move || me.install_engines());
-
         let me = self.clone();
         app.on_add_lx_engine(move || {
             let title = worded(&me.ui, en("Choose an installed launcher"), &[]);
@@ -178,7 +102,7 @@ impl App {
         });
         let me = self.clone();
         app.on_remove_lx_engine(move |index| {
-            let Some(engine) = me.engine_at(index).filter(|entry| !entry.managed) else {
+            let Some(engine) = me.engine_at(index) else {
                 return;
             };
             let saved = me
@@ -210,13 +134,14 @@ impl App {
             let file = engine.file;
             let folder = file.parent().expect("an absolute executable has a parent");
             let mut command = if legacy(&file) {
-                let shell = install::shell(&pengvin_core::paths::home())
+                let portable = pengvin_core::paths::home().join("motores/powershell-7.6.11/pwsh.exe");
+                let shell = portable.is_file().then_some(portable)
                     .or_else(|| {
                         std::env::var_os("ProgramFiles")
                             .map(|root| PathBuf::from(root).join("PowerShell/7/pwsh.exe"))
                             .filter(|shell| shell.is_file())
                     })
-                    .unwrap_or_else(|| PathBuf::from("pwsh.exe"));
+                    .unwrap_or_else(|| PathBuf::from("powershell.exe"));
                 let mut command = Command::new(shell);
                 command
                     .args([

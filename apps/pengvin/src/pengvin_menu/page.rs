@@ -104,7 +104,7 @@ const H_DESC_ABOUT_BUILD: u32 = 0x5056_0604;
 const H_DESC_ABOUT_GPU: u32 = 0x5056_0606;
 const H_DESC_ABOUT_TITLE: u32 = 0x5056_0608;
 
-static PENGVIN_HEADER_CSTR: &[u8] = if cfg!(windows) { b"WINGVIN\0" } else { b"PENGVIN\0" };
+static PENGVIN_HEADER_CSTR: &[u8] = if cfg!(windows) { b"LX AMD\0" } else { b"PENGVIN\0" };
 
 macro_rules! menu_text {
     ($($vis:vis $name:ident = $id:literal, $label:expr;)+) => {
@@ -146,7 +146,7 @@ menu_text! {
     pub(super) H_RESTART_CONTINUE = 0x5056_080d, c"CONTINUE";
     pub(super) H_RESTART_NOW = 0x5056_080e, c"RESTART NOW";
     pub(super) H_RESTART_LATER = 0x5056_080f, c"NEXT LAUNCH";
-    H_SEC_ABOUT = 0x5056_010a, if cfg!(windows) { c"WINGVIN" } else { c"PENGVIN" };
+    H_SEC_ABOUT = 0x5056_010a, if cfg!(windows) { c"LX AMD" } else { c"PENGVIN" };
     H_SEC_RUNTIME = 0x5056_010b, c"DIAGNOSTICS";
     H_SEC_REPORT = 0x5056_0118, c"REPORT A PROBLEM";
     H_OPT_MARK = 0x5056_0612, c"Mark This Moment";

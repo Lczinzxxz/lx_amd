@@ -168,6 +168,7 @@ internal static class Instalador
                         .Equals(Package.PayloadSha256, StringComparison.OrdinalIgnoreCase))
                 {
                     ReserveMenuHotkey(folder);
+                    SeedMenuDefault(folder);
                     return;
                 }
             }
@@ -216,6 +217,7 @@ internal static class Instalador
             }
             FinishOrRestore(folder, transaction);
             ReserveMenuHotkey(folder);
+            SeedMenuDefault(folder);
         }
     }
 
@@ -261,7 +263,41 @@ internal static class Instalador
             updated = first + header + Environment.NewLine + binding + Environment.NewLine;
         }
 
-        Directory.CreateDirectory(state);
+        WriteModSettings(path, existing, updated);
+    }
+
+    private static void SeedMenuDefault(string folder)
+    {
+        var mods = Path.Combine(folder, "mods");
+        var state = Path.Combine(mods, ".pengvin");
+        var path = Path.Combine(state, "state.toml");
+        RefuseLink(mods);
+        RefuseLink(state);
+        RefuseLink(path);
+
+        var existing = File.Exists(path);
+        var config = existing ? File.ReadAllText(path) : "";
+        var section = Regex.Match(config, @"(?ms)^[ \t]*\[enabled\][ \t]*(?:#[^\r\n]*)?\r?\n(?<body>.*?)(?=^[ \t]*\[|\z)");
+        const string defaultValue = "lx-menu = false";
+        string updated;
+        if (section.Success)
+        {
+            var body = section.Groups["body"];
+            if (Regex.IsMatch(body.Value, @"(?m)^[ \t]*(?:lx-menu|""lx-menu""|'lx-menu')[ \t]*=")) return;
+            updated = config.Insert(body.Index, defaultValue + Environment.NewLine);
+        }
+        else
+        {
+            if (Regex.IsMatch(config, @"(?m)^[ \t]*enabled[ \t]*=")) return;
+            var first = config.Length == 0 ? "" : config.TrimEnd() + Environment.NewLine + Environment.NewLine;
+            updated = first + "[enabled]" + Environment.NewLine + defaultValue + Environment.NewLine;
+        }
+        WriteModSettings(path, existing, updated);
+    }
+
+    private static void WriteModSettings(string path, bool existing, string updated)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path));
         var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {

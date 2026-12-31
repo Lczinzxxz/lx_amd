@@ -69,23 +69,23 @@ macro_rules! library {
     };
 }
 
-pub static SPECS: [Spec; 7] = [
+pub static SPECS: [Spec; 5] = [
     Spec {
-        id: "cheat-menu",
-        name: "Cheat Menu",
-        author: "PengVIn",
-        description: "F11, or Down and Y on a controller, opens player, vehicle, teleport, weather and world options in the title.",
-        icon: include_bytes!("../../../mods/cheat-menu/icon.svg"),
-        package: "cheat-menu",
-        library: library!("libcheat_menu.so", "cheat_menu.dll"),
-        artifact: library!("libcheat_menu.so", "cheat_menu.dll"),
-        folder: "mods/cheat-menu",
+        id: "lx-menu",
+        name: "LX Menu",
+        author: "LX AMD",
+        description: "F5 opens the LX Menu in story mode.",
+        icon: include_bytes!("../../../mods/lx-menu/icon.png"),
+        package: "lx-menu",
+        library: library!("liblx_menu.so", "lx_menu.dll"),
+        artifact: library!("liblx_menu.so", "lx_menu.dll"),
+        folder: "mods/lx-menu",
         depends: &["crates/pengvin-mod", "Cargo.lock", "Cargo.toml", "rust-toolchain.toml", ".cargo"],
         cxx: false,
         build_check: None,
         legacy_package: None,
         on_nightly: false,
-        form: Form::Package { extras: &["mod.toml", "icon.svg"] },
+        form: Form::Package { extras: &["mod.toml", "icon.png"] },
     },
     Spec {
         id: "villain-wear",
@@ -137,40 +137,6 @@ pub static SPECS: [Spec; 7] = [
         legacy_package: None,
         on_nightly: false,
         form: Form::Package { extras: &["mod.toml", "icon.svg"] },
-    },
-    Spec {
-        id: "radio-volume",
-        name: "Radio volume",
-        author: "PengVIn",
-        description: "G, or Y on a controller, in the radio wheel sets the volume of the car radio and the headphones.",
-        icon: include_bytes!("../../../mods/radio-volume/icon.svg"),
-        package: "radio-volume",
-        library: library!("libradio_volume.so", "radio_volume.dll"),
-        artifact: library!("libradio_volume.so", "radio_volume.dll"),
-        folder: "mods/radio-volume",
-        depends: &["crates/pengvin-mod", "Cargo.lock", "Cargo.toml", "rust-toolchain.toml", ".cargo"],
-        cxx: false,
-        build_check: None,
-        legacy_package: None,
-        on_nightly: false,
-        form: Form::Package { extras: &["mod.toml", "icon.svg"] },
-    },
-    Spec {
-        id: "lobo-claus",
-        name: "lobo claus",
-        author: "An Xmas Miracle!",
-        description: "They say a snowman near you would do anything for a cookie.",
-        icon: include_bytes!("../../../mods/lobo-claus/icon.png"),
-        package: "lobo-claus",
-        library: library!("liblobo_claus.so", "lobo_claus.dll"),
-        artifact: library!("liblobo_claus.so", "lobo_claus.dll"),
-        folder: "mods/lobo-claus",
-        depends: &["crates/pengvin-mod", "Cargo.lock", "Cargo.toml", "rust-toolchain.toml", ".cargo"],
-        cxx: false,
-        build_check: None,
-        legacy_package: None,
-        on_nightly: false,
-        form: Form::Package { extras: &["mod.toml", "icon.png"] },
     },
     Spec {
         id: "vise",
@@ -810,7 +776,49 @@ pub fn install(source: &Source, folders: &[PathBuf], adopt: Option<&Path>) {
 #[cfg(windows)]
 pub fn install_ready(mods: &Path) {
     let Ok(source) = Source::of_running() else { return };
-    install_ready_from(&source, mods, mods == paths::mods());
+    let portable = mods == paths::mods();
+    if portable {
+        retire_stock_mods(mods);
+    }
+    install_ready_from(&source, mods, portable);
+}
+
+#[cfg(windows)]
+fn retire_stock_mods(mods: &Path) {
+    use std::os::windows::fs::MetadataExt;
+    let state = mods.join(".pengvin");
+    let retired = state.join("retired");
+    for folder in [mods, &state, &retired] {
+        match folder.symlink_metadata() {
+            Ok(info) if !info.is_dir() || info.file_attributes() & 0x400 != 0 => return,
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => return,
+            _ => {}
+        }
+    }
+    for (id, library) in [
+        ("cheat-menu", "cheat_menu.dll"),
+        ("lobo-claus", "lobo_claus.dll"),
+        ("radio-volume", "radio_volume.dll"),
+    ] {
+        let original = mods.join(id);
+        if !fs::symlink_metadata(&original)
+            .is_ok_and(|info| info.is_dir() && info.file_attributes() & 0x400 == 0)
+        {
+            continue;
+        }
+        let Ok(owned) = fs::read_to_string(original.join(MARK)) else { continue };
+        if fingerprint(&original.join(library)).as_deref() != Some(owned.trim()) {
+            continue;
+        }
+        let slot = retired.join(id);
+        if slot.exists() {
+            continue;
+        }
+        let result = fs::create_dir_all(&retired).and_then(|()| fs::rename(&original, &slot));
+        if let Err(error) = result {
+            tracing::warn!(id, %error, "mods: could not archive a retired built-in mod");
+        }
+    }
 }
 
 #[cfg(windows)]

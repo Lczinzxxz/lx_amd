@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 
 use pengvin_mod::input::{
     PAD_A, PAD_B, PAD_DPAD_DOWN, PAD_DPAD_LEFT, PAD_DPAD_RIGHT, PAD_DPAD_UP, VK_A, VK_BACK,
-    VK_CONTROL, VK_D, VK_DOWN, VK_F10, VK_F11, VK_LCONTROL, VK_LEFT, VK_LSHIFT, VK_RCONTROL,
+    VK_CONTROL, VK_D, VK_DOWN, VK_F10, VK_F5, VK_LCONTROL, VK_LEFT, VK_LSHIFT, VK_RCONTROL,
     VK_RETURN, VK_RIGHT, VK_RSHIFT, VK_S, VK_SHIFT, VK_SPACE, VK_UP, VK_W,
 };
 
@@ -497,15 +497,24 @@ pub fn cycle(index: usize, delta: i32, len: usize) -> usize {
     (index as i32 + delta).rem_euclid(len as i32) as usize
 }
 
-const MAIN_TITLE: &str = "Mod Menu";
-const MAIN_HINT: &str = "UP/DOWN MOVE   LEFT/RIGHT CHANGE   ENTER RUN   F10 NOCLIP   F11 CLOSE";
+const MAIN_TITLE: &str = "LX Menu";
+const MAIN_HINT: &str = "UP/DOWN MOVE   LEFT/RIGHT CHANGE   ENTER RUN   F10 NOCLIP   F5 CLOSE";
 const MAIN_HINT_PAD: &str = "DPAD MOVE/CHANGE   A RUN   B / DOWN+Y CLOSE";
-const SUBMENU_HINT: &str = "UP/DOWN MOVE   LEFT/RIGHT CHANGE   ENTER RUN   BS BACK   F11 CLOSE";
+const SUBMENU_HINT: &str = "UP/DOWN MOVE   LEFT/RIGHT CHANGE   ENTER RUN   BS BACK   F5 CLOSE";
 const SUBMENU_HINT_PAD: &str = "DPAD MOVE/CHANGE   A RUN   B BACK   DOWN+Y CLOSE";
-const SPAWN_HINT: &str = "UP/DOWN MOVE   ENTER SPAWN   LEFT/BS BACK   F11 CLOSE";
+const SPAWN_HINT: &str = "UP/DOWN MOVE   ENTER SPAWN   LEFT/BS BACK   F5 CLOSE";
 const SPAWN_HINT_PAD: &str = "DPAD MOVE   A SPAWN   B BACK   DOWN+Y CLOSE";
 const SUBMENU_WINDOW: usize = 11;
-const MENU_PARENT: &str = if cfg!(windows) { "WINGVIN  ·  MOD MENU" } else { "PENGVIN  ·  MOD MENU" };
+const MENU_PARENT: &str = "LX AMD  ·  MODO HISTORIA";
+
+pub const FAVORITES: [(&str, &str, Request); 5] = [
+    ("player.heal", "Restaurar vida", Request::Heal),
+    ("player.clearwanted", "Limpar nivel de procura", Request::ClearWanted),
+    ("weapon.refill", "Recarregar municao", Request::RefillAmmo),
+    ("veh.repair", "Reparar veiculo", Request::RepairVehicle),
+    ("game.save", "Salvar jogo", Request::Save),
+];
+
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum MainRow {
@@ -513,6 +522,7 @@ enum MainRow {
     PlayerMenu,
     VehicleMenu,
     CharacterMenu,
+    Favorites,
     Teleport,
     Noclip,
     Time,
@@ -522,10 +532,11 @@ enum MainRow {
     Save,
 }
 
-const MAIN_ROWS: [MainRow; 11] = [
+const MAIN_ROWS: [MainRow; 12] = [
     MainRow::PlayerMenu,
     MainRow::VehicleMenu,
     MainRow::CharacterMenu,
+    MainRow::Favorites,
     MainRow::Teleport,
     MainRow::Noclip,
     MainRow::Time,
@@ -690,6 +701,10 @@ enum ActiveSubmenu {
     Weather {
         selected: usize,
     },
+    Favorites {
+        selected: usize,
+        editing: bool,
+    },
     Spawn {
         category: VehicleCategory,
         /// 0 is "< Back"; 1..=len are vehicles in `category`.
@@ -849,6 +864,7 @@ pub struct MenuState {
     vehicle_gravity: bool,
     never_wanted: bool,
     drive_in_menu: bool,
+    favorites: u8,
     in_vehicle: bool,
     clock: Option<(u32, u32)>,
     weather: Option<usize>,
@@ -888,6 +904,7 @@ impl MenuState {
             vehicle_gravity: true,
             never_wanted: false,
             drive_in_menu: false,
+            favorites: 0,
             in_vehicle: false,
             clock: None,
             weather: None,
@@ -934,6 +951,18 @@ impl MenuState {
         self.drive_in_menu = on;
     }
 
+    pub fn preferences(&self) -> (bool, u8) {
+        (self.drive_in_menu, self.favorites)
+    }
+
+    pub fn set_favorites(&mut self, favorites: u8) {
+        self.favorites = favorites;
+    }
+
+    fn favorite_actions(&self, editing: bool) -> impl Iterator<Item = (usize, (&'static str, &'static str, Request))> {
+        FAVORITES.into_iter().enumerate().filter(move |&(index, _)| editing || self.favorites & (1 << index) != 0)
+    }
+
     /// The runtime reads character progress from the title only while this is open.
     pub fn character_open(&self) -> bool {
         self.visible && matches!(self.submenu, Some(ActiveSubmenu::Character { .. }))
@@ -954,6 +983,32 @@ impl MenuState {
     pub fn shown(&self) -> Shown {
         let noclip = self.noclip.noclip_on();
         match self.submenu {
+            Some(ActiveSubmenu::Favorites { selected, editing }) => {
+                let edit = if editing { "Concluir edicao" } else { "Editar favoritos" };
+                let mut items = vec![back_item(), action(None, edit, None)];
+                for (index, (_, label, _)) in self.favorite_actions(editing) {
+                    items.push(if editing {
+                        toggle(None, label, None, self.favorites & (1 << index) != 0)
+                    } else {
+                        action(None, label, None)
+                    });
+                }
+                return Shown {
+                    screen: Screen::Submenu {
+                        parent: MENU_PARENT,
+                        category: "Favoritos",
+                        position: format!("{} / {}", self.favorites.count_ones(), FAVORITES.len()),
+                        action_label: if editing { "Marcar" } else { "Usar" },
+                        scroll: None,
+                    },
+                    title: "Favoritos".into(),
+                    hint: self.hint(SUBMENU_HINT_PAD, SUBMENU_HINT),
+                    pad_hint: self.pad_hint,
+                    selected,
+                    status: self.status.clone(),
+                    items,
+                };
+            }
             Some(ActiveSubmenu::Spawn {
                 category, selected, ..
             }) => {
@@ -982,7 +1037,7 @@ impl MenuState {
                 };
                 return Shown {
                     screen: Screen::Submenu {
-                        parent: if cfg!(windows) { "WINGVIN  ·  SPAWN VEHICLE" } else { "PENGVIN  ·  SPAWN VEHICLE" },
+                        parent: MENU_PARENT,
                         category: category.label(),
                         position,
                         action_label: "Spawn",
@@ -1150,6 +1205,7 @@ impl MenuState {
                 submenu_item(Some("QUICK"), "Player"),
                 submenu_item(None, "Vehicle"),
                 submenu_item(None, "Character"),
+                submenu_item(None, "Favoritos"),
                 choice(
                     None,
                     "Teleport to",
@@ -1352,7 +1408,8 @@ impl MenuState {
                 ActiveSubmenu::Player { .. }
                 | ActiveSubmenu::Vehicle { .. }
                 | ActiveSubmenu::Character { .. }
-                | ActiveSubmenu::Weather { .. },
+                | ActiveSubmenu::Weather { .. }
+                | ActiveSubmenu::Favorites { .. },
             ) => {
                 self.submenu = None;
                 self.profile_pick = [None; 2];
@@ -1368,7 +1425,7 @@ impl MenuState {
     pub fn on_key(&mut self, vk: u8, down: bool, repeats: u16) -> KeyOutcome {
         let mut effects = HostSideEffects::default();
 
-        if vk == VK_F11 {
+        if vk == VK_F5 {
             if down && repeats == 0 {
                 self.visible = !self.visible;
                 self.pad_hint = false;
@@ -1447,6 +1504,29 @@ impl MenuState {
             1
         };
         match self.submenu {
+            Some(ActiveSubmenu::Favorites { selected, editing }) => {
+                match key {
+                    VK_UP | VK_DOWN => {
+                        let total = self.favorite_actions(editing).count() + 2;
+                        self.submenu = Some(ActiveSubmenu::Favorites { selected: cycle(selected, delta, total), editing });
+                    }
+                    VK_BACK if once => { self.step_back(); }
+                    VK_RETURN if once && selected == 0 => { self.step_back(); }
+                    VK_RETURN if once && selected == 1 => {
+                        self.submenu = Some(ActiveSubmenu::Favorites { selected: 1, editing: !editing });
+                    }
+                    VK_RETURN if once => {
+                        let (index, (_, _, request)) = self.favorite_actions(editing).nth(selected - 2)?;
+                        if editing {
+                            self.favorites ^= 1 << index;
+                        } else {
+                            self.push_request(request);
+                        }
+                    }
+                    _ => {}
+                }
+                return None;
+            }
             Some(ActiveSubmenu::Spawn {
                 category,
                 selected,
@@ -1655,6 +1735,11 @@ impl MenuState {
             }
             (VK_RETURN | VK_RIGHT, MainRow::CharacterMenu) if once => {
                 self.submenu = Some(ActiveSubmenu::Character { selected: 1 });
+                return None;
+            }
+            (VK_RETURN | VK_RIGHT, MainRow::Favorites) if once => {
+                let editing = self.favorites == 0;
+                self.submenu = Some(ActiveSubmenu::Favorites { selected: if editing { 1 } else { 2 }, editing });
                 return None;
             }
             (VK_LEFT | VK_RIGHT, MainRow::Teleport) => {

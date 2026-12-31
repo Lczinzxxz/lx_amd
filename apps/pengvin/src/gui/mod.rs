@@ -113,6 +113,8 @@ enum Opened {
 enum Done {
     Played,
     ShadersPrepared(Result<run::precompile::Passed, Vec<Failure>>),
+    #[cfg(windows)]
+    LxUpdateDownloaded(Result<PathBuf, Failure>),
     SetUp(Step, Result<(), Failure>),
     Removed(Step, Result<(), Failure>),
     Updated {
@@ -1551,7 +1553,7 @@ impl App {
         let app = self.app();
         let state = self.state.borrow();
         app.set_notify_updates(state.notices.enabled);
-        app.set_auto_update(state.preferences.auto_update());
+        app.set_auto_update(!app.get_local_build() && state.preferences.auto_update());
         app.set_unstable_updates(state.notices.channel == Channel::Unstable);
         let (commit, notes) = match &state.notices.check {
             Check::Available(offer) if !app.get_restart_offered() && state.activity != Activity::Updating => {
@@ -1596,7 +1598,6 @@ impl App {
     }
 
     fn check_updates(&self, mode: CheckMode) {
-        if self.app().get_local_build() { return; }
         let (channel, source, check_id, asked) = {
             let mut state = self.state.borrow_mut();
             if (mode == CheckMode::Notify && !state.notices.enabled)
@@ -1629,11 +1630,11 @@ impl App {
                 if state.notices.check != Check::Checking || state.notices.check_id != check_id {
                     return;
                 }
-                if mode != CheckMode::Notify {
+                if mode != CheckMode::Notify || app.app().get_local_build() {
                     state.notices.checked_at = Some(std::time::SystemTime::now());
                 }
                 state.notices.check = match found {
-                    Ok(releases) => app.found(releases, refreshed || asked),
+                    Ok(releases) => app.found(releases, refreshed || asked || app.app().get_local_build()),
                     Err(failure) => {
                         eprintln!("pengvin: {failure}");
                         let reason = failure.message().lines().next_back().unwrap_or(en("No release information received."));
@@ -1648,7 +1649,7 @@ impl App {
                 {
                     app.start(Activity::Updating);
                 }
-                if mode == CheckMode::Notify && app.state.borrow().notices.enabled {
+                if mode == CheckMode::Notify && !app.app().get_local_build() && app.state.borrow().notices.enabled {
                     app.sync_quietly(channel, source);
                 }
             });
@@ -1665,6 +1666,11 @@ impl App {
             || self.app().get_restart_offered()
             || !install::runs_installed()
         {
+            return;
+        }
+        if self.app().get_local_build() {
+            drop(state);
+            self.check_updates(CheckMode::Manual);
             return;
         }
         let (channel, source) = (state.notices.channel, state.preferences.update_source().clone());
@@ -1742,6 +1748,7 @@ impl App {
             return false;
         };
         mode == CheckMode::AutoUpdate
+            && !app.get_local_build()
             && !self.lab().get_starting()
             && !self.lab().get_session().held
             && !self.lab().get_session().running
@@ -1783,7 +1790,24 @@ impl App {
     }
 
     fn start_job(&self, activity: Activity, restore: Option<String>, flags: Vec<settings::Flag>, model: Option<PathBuf>) {
-        if activity == Activity::Updating && self.app().get_local_build() { return; }
+        #[cfg(windows)]
+        let lx_release = if activity == Activity::Updating && self.app().get_local_build() {
+            if run::session::run_locked(&pengvin_core::paths::state_home()) {
+                self.app().set_update_error(s(en("Close the game before updating.")));
+                return;
+            }
+            let release = match &self.state.borrow().notices.check {
+                Check::Available(offer) => offer.lx_release.clone(),
+                _ => None,
+            };
+            let Some(release) = release else {
+                self.check_updates(CheckMode::Manual);
+                return;
+            };
+            Some(release)
+        } else {
+            None
+        };
         if !self.flush_quick(false) { return; }
         let (profile, gpu, config, offered) = {
             let mut state = self.state.borrow_mut();
@@ -1893,6 +1917,10 @@ impl App {
                 work(move || {
                     if let Some(session) = &experiments { session.stop_for_play(); }
                     let _watch = child::watch();
+                    #[cfg(windows)]
+                    if let Some(release) = lx_release {
+                        return Done::LxUpdateDownloaded(install::download_lx(&release, &reporter));
+                    }
                     Done::Updated {
                         result: install::update(&reporter, channel, &source, restore.as_deref(), clean_builds),
                         restoring: restore.is_some(),
@@ -2095,6 +2123,8 @@ impl App {
                 && !stopped && !state.closing && app.get_page() == Page::Benchmark)
                 .then(|| state.benchmark_report.clone()).flatten()
         };
+        #[cfg(windows)]
+        let mut lx_installer = None;
         let mut restart = matches!(&done, Done::Updated { result: Ok(Updated::To(_)), .. }) && !stopped;
         let was_updating = self.state.borrow().activity == Activity::Updating;
         let recorded = matches!(&done, Done::Played | Done::Benchmarked(_))
@@ -2159,6 +2189,19 @@ impl App {
                     state.output.line(&format!("pengvin: {failure}"));
                     state.failed = Some((step, FailedAction::Setup, failure));
                 }
+                #[cfg(windows)]
+                Done::LxUpdateDownloaded(result) => match result {
+                    Ok(path) if stopped => {
+                        let _ = std::fs::remove_file(path);
+                        app.set_update_message(s(en("Update cancelled")));
+                    }
+                    Ok(path) => lx_installer = Some(path),
+                    Err(_) if stopped => app.set_update_message(s(en("Update cancelled"))),
+                    Err(error) => {
+                        updates::failure(&app, &state.output, &error);
+                        state.output.line(&format!("LX AMD: {error}"));
+                    }
+                },
                 Done::Updated { result: Ok(updated), restoring, .. } => {
                     self.desk.borrow_mut().mended(None);
                     state.notices.check = Check::Current;
@@ -2226,6 +2269,27 @@ impl App {
             state.closing || signalled
         };
         let saved = self.flush_quick(false);
+        #[cfg(windows)]
+        if let Some(installer) = lx_installer {
+            if saved && !closing && run::session::run_locked(&pengvin_core::paths::state_home()) {
+                app.set_update_error(s(en("Close the game before updating.")));
+            } else if saved && !closing {
+                let result = std::process::Command::new(&installer)
+                    .arg("--atualizar-e-abrir")
+                    .arg(pengvin_core::paths::home())
+                    .arg(std::process::id().to_string())
+                    .spawn();
+                match result {
+                    Ok(_) => {
+                        self.close_browser();
+                        let _ = slint::quit_event_loop();
+                        return;
+                    }
+                    Err(error) => app.set_update_error(s(error.to_string())),
+                }
+            }
+            let _ = std::fs::remove_file(installer);
+        }
         self.show_activity();
         self.fill_notices();
         self.show_output();
@@ -4405,7 +4469,7 @@ fn opened(args: Args) -> Result<(), String> {
         return screenshots(&app, surface, folder).map_err(|error| format!("{}: {error}", folder.display()));
     }
     app.refresh();
-    let auto_update = !args.report_opened && app.state.borrow().preferences.auto_update();
+    let auto_update = !args.report_opened && !app.app().get_local_build() && app.state.borrow().preferences.auto_update();
     app.check_updates(if auto_update { CheckMode::AutoUpdate } else { CheckMode::Notify });
     app.app().set_fluxer_invite(!app.state.borrow().preferences.fluxer_invite_dismissed());
     // PengVIn's own community cannot help with this port.

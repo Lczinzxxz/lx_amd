@@ -13463,3 +13463,15 @@ msgstr "Abrir Discord"
 
 msgid "Download update"
 msgstr "Baixar atualização"
+
+msgid "LX AMD update failed"
+msgstr "Falha na atualização do LX AMD"
+
+msgid "LX AMD is up to date"
+msgstr "LX AMD está atualizado"
+
+msgid "LX AMD updates"
+msgstr "Atualizações do LX AMD"
+
+msgid "Close the game before updating."
+msgstr "Feche o jogo antes de atualizar."

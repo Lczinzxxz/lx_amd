@@ -233,7 +233,7 @@ pub(crate) fn paint_menu(shown: &Shown, out_w: u32, out_h: u32) -> Option<Surfac
 
     // Header right badges
     let mut rx = right;
-    let close_badge = if shown.pad_hint { "DOWN+Y" } else { "F11" };
+    let close_badge = if shown.pad_hint { "DOWN+Y" } else { "F5" };
     rx -= draw_keycap(
         &mut canvas,
         &mut alpha,
@@ -936,14 +936,14 @@ fn draw_footer_hints(
             (Key::Glyph(FooterGlyph::UpDown), "Move"),
             (Key::Glyph(FooterGlyph::Enter), action_label),
             (Key::Text("BS"), "Back"),
-            (Key::Text("F11"), "Close"),
+            (Key::Text("F5"), "Close"),
         ],
         (false, false) => &[
             (Key::Glyph(FooterGlyph::UpDown), "Move"),
             (Key::Glyph(FooterGlyph::LeftRight), "Change"),
             (Key::Glyph(FooterGlyph::Enter), "Run"),
             (Key::Text("F10"), "Noclip"),
-            (Key::Text("F11"), "Close"),
+            (Key::Text("F5"), "Close"),
         ],
     };
 

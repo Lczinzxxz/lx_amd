@@ -185,6 +185,7 @@ pub struct Offer {
     pub notes: String,
     /// Every package offered is signed by us and follows the one installed.
     pub installed_in_history: bool,
+    pub lx_release: Option<pengvin_update::lx::Release>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -243,13 +244,24 @@ pub fn distrobox_command(_command: &str) -> Option<String> {
 }
 
 pub fn available(channel: Channel, _source: &UpdateSource, _refresh: bool) -> Result<Releases, Failure> {
+    if local_launcher() {
+        let offer = pengvin_update::lx::available(pengvin_core::LX_AMD_VERSION)
+            .map_err(Failure::Fetch)?
+            .map(|release| Offer {
+                commit: release.version.clone(),
+                notes: release.notes.clone(),
+                installed_in_history: false,
+                lx_release: Some(release),
+            });
+        return Ok(Releases { offer, installed_notes: String::new(), previous: Vec::new() });
+    }
     // No place for updates, or an empty one, is not an error to show at each start.
     let list = offered(channel, &Source::configured(&paths::home()).map_err(Failure::Config)?)?.map(|(_, _, list)| list);
     let root = paths::home();
     let installed = pengvin_update::installed(&root);
     let offer = list
         .filter(|list| pengvin_update::replaces(list, installed.as_ref(), channel == Channel::Unstable))
-        .map(|list| Offer { commit: list.version.clone(), notes: listed(&list.notes), installed_in_history: true });
+        .map(|list| Offer { commit: list.version.clone(), notes: listed(&list.notes), installed_in_history: true, lx_release: None });
     let previous = pengvin_update::previous(&root)
         .map(|l| Build { commit: l.version.clone(), date: String::new(), subject: l.version.clone(), notes: listed(&l.notes) })
         .into_iter()
@@ -262,6 +274,18 @@ fn step(reporter: &Reporter, line: &str) {
     if reporter.listens() {
         reporter.output(format!("::pengvin::{line}\n").as_bytes());
     }
+}
+
+pub fn download_lx(release: &pengvin_update::lx::Release, reporter: &Reporter) -> Result<PathBuf, Failure> {
+    step(reporter, "download");
+    let mut last = 0;
+    release.download(&paths::temporary().join("lx-updates"), |received, total| {
+        if received.saturating_sub(last) >= 1 << 20 || received == total {
+            last = received;
+            step(reporter, &format!("download {received} {total}"));
+        }
+        !crate::run::child::stopped()
+    }).map_err(Failure::Fetch)
 }
 
 pub fn update(

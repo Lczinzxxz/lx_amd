@@ -3,7 +3,7 @@ resolver = "3"
 members = [
     "crates/*",
     "apps/*",
-    "mods/cheat-menu",
+    "mods/lx-menu",
     "mods/lobo-claus",
     "mods/radio-volume",
     "mods/spotify-radio",

@@ -1,6 +1,6 @@
-//! PengVIn Cheat Menu native Linux mod (ABI v1.1).
+//! LX Menu, based on PengVIn Cheat Menu (ABI v1.1).
 //!
-//! Standalone port of the F11 in-title cheat menu: world clock/weather/teleports/vehicles,
+//! Standalone port of the F5 in-title cheat menu: world clock/weather/teleports/vehicles,
 //! player wallet/save/god mode/noclip/Stats HUD/wanted/repair/heal, session world holds,
 //! gamepad `D-pad Down + Y` chord navigation, and PengVIn-styled cached overlay card.
 
@@ -39,7 +39,7 @@ use crate::render::OverlayRenderer;
 use crate::runtime::Runtime;
 use crate::state::{HostSideEffects, MenuState, NoclipShared};
 
-struct CheatMenuMod {
+struct LxMenuMod {
     host: Host,
     noclip: Arc<NoclipShared>,
     menu: Mutex<MenuState>,
@@ -55,7 +55,7 @@ struct CheatMenuMod {
     event_handles: Mutex<Vec<u64>>,
 }
 
-impl CheatMenuMod {
+impl LxMenuMod {
     fn apply_side_effects(&self, effects: HostSideEffects) {
         if effects.query_hud {
             let _ = self.host.events().emit("pengvin:hud.query", "", 0);
@@ -71,7 +71,7 @@ impl CheatMenuMod {
     }
 }
 
-impl NativeMod for CheatMenuMod {
+impl NativeMod for LxMenuMod {
     const HAS_OVERLAY: bool = true;
     const HAS_KEY_LISTENER: bool = true;
     const HAS_GAMEPAD_LISTENER: bool = true;
@@ -91,11 +91,13 @@ impl NativeMod for CheatMenuMod {
             Arc::clone(&spawn_results),
         );
         let mut menu = MenuState::new(Arc::clone(&noclip));
-        menu.set_drive_in_menu(runtime.drive_in_menu());
+        let (drive, favorites) = runtime.preferences();
+        menu.set_drive_in_menu(drive);
+        menu.set_favorites(favorites);
         host.log(
             LogLevel::Info,
             &format!(
-                "cheat-menu initialized (data_dir={}, F11 opens menu, F10 toggles noclip)",
+                "lx-menu initialized (data_dir={}, F5 opens menu, F10 toggles noclip)",
                 data_dir.display()
             ),
         );
@@ -130,7 +132,7 @@ impl NativeMod for CheatMenuMod {
             } else {
                 host.log(
                     LogLevel::Warn,
-                    &format!("cheat-menu: failed to subscribe to {topic}"),
+                    &format!("lx-menu: failed to subscribe to {topic}"),
                 );
             }
         }
@@ -244,8 +246,8 @@ unsafe extern "C" fn on_hud_level(user: usize, _name: Utf8, payload: Utf8) {
         if user == 0 {
             return;
         }
-        // SAFETY: `user` is the live `CheatMenuMod` pointer registered in `NativeMod::register`.
-        let m = unsafe { &*(user as *const CheatMenuMod) };
+        // SAFETY: `user` is the live `LxMenuMod` pointer registered in `NativeMod::register`.
+        let m = unsafe { &*(user as *const LxMenuMod) };
         if let Some(label) = unsafe { payload.text(256) } {
             m.menu
                 .lock()
@@ -260,8 +262,8 @@ unsafe extern "C" fn on_spawn_vehicle_result(user: usize, _name: Utf8, payload: 
         if user == 0 {
             return;
         }
-        // SAFETY: `user` is the live `CheatMenuMod` pointer registered in `NativeMod::register`.
-        let m = unsafe { &*(user as *const CheatMenuMod) };
+        // SAFETY: `user` is the live `LxMenuMod` pointer registered in `NativeMod::register`.
+        let m = unsafe { &*(user as *const LxMenuMod) };
         if let Some(text) = unsafe { payload.text(1024) } {
             let mut queue = m
                 .spawn_results
@@ -279,10 +281,10 @@ unsafe extern "C" fn on_story_save_committed(user: usize, _name: Utf8, _payload:
         if user == 0 {
             return;
         }
-        // SAFETY: `user` is the live `CheatMenuMod` pointer registered in `NativeMod::register`.
-        let m = unsafe { &*(user as *const CheatMenuMod) };
+        // SAFETY: `user` is the live `LxMenuMod` pointer registered in `NativeMod::register`.
+        let m = unsafe { &*(user as *const LxMenuMod) };
         m.story_saves.fetch_add(1, Ordering::Release);
     }));
 }
 
-declare_mod!(CheatMenuMod);
+declare_mod!(LxMenuMod);

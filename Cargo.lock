@@ -794,13 +794,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "cheat-menu"
-version = "0.1.0"
-dependencies = [
- "pengvin-mod",
-]
-
-[[package]]
 name = "chrono"
 version = "0.4.46"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3583,6 +3576,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4050469837a6ff301cd14c1f8f24f88549e6d548f24f64e2148eb0f72cebc51f"
 
 [[package]]
+name = "lx-menu"
+version = "1.0.0"
+dependencies = [
+ "pengvin-mod",
+]
+
+[[package]]
 name = "lyon_algorithms"
 version = "1.0.22"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5134,6 +5134,7 @@ dependencies = [
  "flate2",
  "serde_json",
  "sha2 0.10.9",
+ "tempfile",
  "toml",
  "ureq",
 ]

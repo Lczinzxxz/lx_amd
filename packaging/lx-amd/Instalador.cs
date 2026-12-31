@@ -25,8 +25,22 @@ internal static class Instalador
     [STAThread]
     private static int Main(string[] args)
     {
+        string reopen = null;
         try
         {
+            if (args.Length == 3 && args[0] == "--atualizar-e-abrir")
+            {
+                var local = Path.GetFullPath(args[1]);
+                int parent;
+                if (!Int32.TryParse(args[2], out parent) || parent <= 0)
+                    throw new ArgumentException("Identificação do launcher inválida.");
+                WaitForLauncher(local, parent);
+                reopen = local;
+                Install(local);
+                RememberAndOpen(local);
+                return 0;
+            }
+
             if (args.Length == 2 && args[0] == "--instalar")
             {
                 Install(Path.GetFullPath(args[1]));
@@ -62,21 +76,53 @@ internal static class Instalador
                 if (failure != null) throw failure;
             }
 
-            using (var key = Registry.CurrentUser.CreateSubKey(RegistryPath))
-                key.SetValue("Local", folder);
-            Process.Start(new ProcessStartInfo(Path.Combine(folder, Launcher)) {
-                UseShellExecute = true, WorkingDirectory = folder
-            });
+            RememberAndOpen(folder);
             return 0;
         }
         catch (Exception error)
         {
-            if (args.Length == 0)
+            if (args.Length == 0 || args[0] == "--atualizar-e-abrir")
                 MessageBox.Show(error.Message, "LX AMD", MessageBoxButtons.OK, MessageBoxIcon.Error);
             else
                 Console.Error.WriteLine(error.Message);
+            if (reopen != null && File.Exists(Path.Combine(reopen, Marker))
+                && File.Exists(Path.Combine(reopen, Launcher)))
+            {
+                try { RememberAndOpen(reopen); }
+                catch (Exception restartError) {
+                    MessageBox.Show(restartError.Message, "LX AMD", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+            }
             return 1;
         }
+    }
+
+    private static void WaitForLauncher(string folder, int id)
+    {
+        Process process;
+        try { process = Process.GetProcessById(id); }
+        catch (ArgumentException) { return; }
+        using (process)
+        {
+            if (process.HasExited) return;
+            string executable;
+            try { executable = process.MainModule.FileName; }
+            catch (InvalidOperationException) { if (process.HasExited) return; throw; }
+            catch (System.ComponentModel.Win32Exception) { if (process.HasExited) return; throw; }
+            if (!executable.Equals(Path.Combine(folder, Launcher), StringComparison.OrdinalIgnoreCase))
+                return;
+            if (!process.WaitForExit(45000))
+                throw new IOException("O LX AMD ainda está aberto. Feche o launcher e tente atualizar novamente.");
+        }
+    }
+
+    private static void RememberAndOpen(string folder)
+    {
+        using (var key = Registry.CurrentUser.CreateSubKey(RegistryPath))
+            key.SetValue("Local", folder);
+        Process.Start(new ProcessStartInfo(Path.Combine(folder, Launcher)) {
+            UseShellExecute = true, WorkingDirectory = folder
+        });
     }
 
     private static string Locate()

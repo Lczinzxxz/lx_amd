@@ -2,6 +2,7 @@
 param(
     [Parameter(Mandatory)][string]$Launcher,
     [Parameter(Mandatory)][string]$Runtime,
+    [Parameter(Mandatory)][string]$LXMenu,
     [Parameter(Mandatory)][string]$Output
 )
 $ErrorActionPreference = 'Stop'
@@ -27,7 +28,24 @@ foreach ($file in $files) {
 foreach ($component in @('fsr4','mesa-inst','rr','xefg','xess')) {
     Copy-Item -LiteralPath (Join-Path $Runtime ('deps/' + $component)) -Destination (Join-Path $payload 'deps') -Recurse
 }
-Copy-Item -LiteralPath (Join-Path $Runtime 'built-in') -Destination $payload -Recurse
+$stock = Join-Path $Runtime 'built-in'
+$bundled = Join-Path $payload 'built-in'
+$bundledMods = Join-Path $bundled 'mods'
+New-Item -ItemType Directory -Path $bundledMods -Force | Out-Null
+Get-ChildItem -LiteralPath $stock -Force |
+    Where-Object Name -NE 'mods' |
+    Copy-Item -Destination $bundled -Recurse
+$removed = @('cheat-menu','lobo-claus','radio-volume','lx-menu')
+Get-ChildItem -LiteralPath (Join-Path $stock 'mods') -Directory |
+    Where-Object Name -NotIn $removed |
+    Copy-Item -Destination $bundledMods -Recurse
+$menuPackage = Join-Path $bundledMods 'lx-menu'
+New-Item -ItemType Directory -Path $menuPackage | Out-Null
+Copy-Item -LiteralPath $LXMenu -Destination (Join-Path $menuPackage 'lx_menu.dll')
+$menuSource = Join-Path $source 'mods/lx-menu'
+Copy-Item -LiteralPath (Join-Path $menuSource 'icon.png') -Destination $menuPackage
+$menuManifest = [IO.File]::ReadAllText((Join-Path $menuSource 'mod.toml')).Replace('liblx_menu.so','lx_menu.dll')
+[IO.File]::WriteAllText((Join-Path $menuPackage 'mod.toml'),$menuManifest)
 Copy-Item -LiteralPath $Launcher -Destination (Join-Path $payload 'LX AMD.exe')
 foreach ($file in @('LEIA-ME.md', 'gui.json', 'config.toml')) {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $payload

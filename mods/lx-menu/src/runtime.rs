@@ -25,7 +25,7 @@ use crate::natives::{
 };
 use crate::state::{
     CASH_AMOUNTS, Locks, DEFAULT_PLAYER_SPEED_INDEX, Destination, HoldStatus, JUMP_POWERS, MenuState,
-    LEADS, Lock, NOCLIP_VEHICLE, NoclipShared, PLAYER_SPEEDS, PROFILES, Progress, Published, Request,
+    FAVORITES, LEADS, Lock, NOCLIP_VEHICLE, NoclipShared, PLAYER_SPEEDS, PROFILES, Progress, Published, Request,
     SKILLS, Switch, VEHICLE_SPEEDS,
     Vehicle, cycle, noclip_heading, vehicle_by_model,
 };
@@ -291,8 +291,15 @@ pub(crate) fn command_files(dir: &Path) -> Vec<String> {
 /// The mod menu's own settings, kept across runs in its folder.
 const SETTINGS_FILE: &str = "vehicle-controls.txt";
 
-fn saved_drive_in_menu(dir: &Path) -> bool {
-    std::fs::read_to_string(dir.join(SETTINGS_FILE)).is_ok_and(|text| drive_in_menu_in(&text))
+fn saved_preferences(dir: &Path) -> (bool, u8) {
+    let text = std::fs::read_to_string(dir.join(SETTINGS_FILE)).unwrap_or_default();
+    let mut favorites = 0;
+    for (index, &(id, _, _)) in FAVORITES.iter().enumerate() {
+        if text.lines().any(|line| line.strip_prefix("favorite ") == Some(id)) {
+            favorites |= 1 << index;
+        }
+    }
+    (drive_in_menu_in(&text), favorites)
 }
 
 fn drive_in_menu_in(text: &str) -> bool {
@@ -343,7 +350,7 @@ pub(crate) struct Runtime {
     status: String,
     full_said: bool,
     hold: Hold,
-    drive_in_menu: bool,
+    preferences: (bool, u8),
     progress: Progress,
     training: Training,
     /// Relationship object, value, the tick its grade is due, and whether a lock (not the
@@ -371,7 +378,7 @@ impl Runtime {
                 let _ = std::fs::remove_file(dir.join(name));
             }
         }
-        let drive_in_menu = !dir.as_os_str().is_empty() && saved_drive_in_menu(&dir);
+        let preferences = if dir.as_os_str().is_empty() { (false, 0) } else { saved_preferences(&dir) };
         Self {
             dir,
             noclip,
@@ -408,7 +415,7 @@ impl Runtime {
             status: String::new(),
             full_said: false,
             hold: Hold::default(),
-            drive_in_menu,
+            preferences,
             progress: Progress::default(),
             training: Training::default(),
             grade_due: None,
@@ -420,8 +427,8 @@ impl Runtime {
         }
     }
 
-    pub(crate) fn drive_in_menu(&self) -> bool {
-        self.drive_in_menu
+    pub(crate) fn preferences(&self) -> (bool, u8) {
+        self.preferences
     }
 
     pub(crate) fn tick(
@@ -448,7 +455,7 @@ impl Runtime {
         natives: Option<&NativeWorld>,
         menu: &Mutex<MenuState>,
     ) {
-        self.save_drive_in_menu(menu, host);
+        self.save_preferences(menu, host);
         self.drain_spawn_results(host);
 
         if !ped_exists {
@@ -1964,26 +1971,26 @@ impl Runtime {
         back_t
     }
 
-    fn save_drive_in_menu(&mut self, menu: &Mutex<MenuState>, host: Option<Host>) {
-        let on = menu
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .drive_in_menu();
-        if on == self.drive_in_menu {
+    fn save_preferences(&mut self, menu: &Mutex<MenuState>, host: Option<Host>) {
+        let preferences = menu.lock().unwrap_or_else(|e| e.into_inner()).preferences();
+        if preferences == self.preferences || self.dir.as_os_str().is_empty() {
             return;
         }
-        self.drive_in_menu = on;
-        if self.dir.as_os_str().is_empty() {
-            return;
+        self.preferences = preferences;
+        let (drive, favorites) = preferences;
+        let mut text = format!("drive_in_menu {}\n", if drive { "on" } else { "off" });
+        for (index, &(id, _, _)) in FAVORITES.iter().enumerate() {
+            if favorites & (1 << index) != 0 {
+                text.push_str(&format!("favorite {id}\n"));
+            }
         }
-        let text = format!("drive_in_menu {}\n", if on { "on" } else { "off" });
         let tmp = self.dir.join(".vehicle-controls.tmp");
         if let Err(why) = std::fs::write(&tmp, text)
             .and_then(|()| std::fs::rename(&tmp, self.dir.join(SETTINGS_FILE)))
         {
             log_warn(
                 host,
-                &format!("cheat-menu: drive setting was not saved: {why}"),
+                &format!("lx-menu: preferences were not saved: {why}"),
             );
         }
     }

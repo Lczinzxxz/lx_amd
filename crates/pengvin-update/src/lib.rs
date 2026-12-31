@@ -13,6 +13,8 @@
 //! that runs can be renamed but, on Windows, not written over, so every replaced file is renamed away first. A stop in
 //! between is finished at the next start. Going back is the same move with `previous/` as what is staged.
 
+pub mod lx;
+
 use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 use sha2::{Digest, Sha256};
 use std::io::{Read, Write};

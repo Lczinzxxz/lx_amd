@@ -3801,13 +3801,13 @@ component UpdatesPage inherits ScrollView {
     changed builds => { root.selected = -1; }
     property <bool> current: App.up-to-date && !App.restart-offered;
     property <bool> unasked: App.updates-unasked && !App.restart-offered;
-    property <string> title: App.local-build ? Locale.t("Local LX AMD build") : root.restoring ? Locale.fill(Locale.t("Roll back to build {build}?"), "build", App.previous-builds[root.selected].short)
+    property <string> title: App.local-build ? (root.busy ? Locale.t(App.job) : App.checking ? Locale.t("Checking for updates") : root.failed ? Locale.t("LX AMD update failed") : App.update-offer != "" ? Locale.t("Update available") : root.current ? Locale.t("LX AMD is up to date") : Locale.t("LX AMD updates")) : root.restoring ? Locale.fill(Locale.t("Roll back to build {build}?"), "build", App.previous-builds[root.selected].short)
         : root.busy ? (App.stopping ? Locale.t("Cancelling update") : Locale.t(App.job))
         : App.update-message != "" ? Locale.t(App.update-message) : App.restart-offered ? Locale.t("Restart to use the installed build")
         : App.by-nix ? Locale.t("Nix updates this build") : !App.has-install ? (App.windows ? "WingVIn" : Locale.t("WingVIn is not installed")) : App.update-offer != "" ? Locale.t("Update available")
         : root.failed ? Locale.t("Couldn’t check for updates") : App.checking || (root.unasked && App.asking-for-updates) ? Locale.t("Checking for updates")
         : root.current ? Locale.t("WingVIn is up to date") : root.unasked ? Locale.t("Not checked for updates yet") : "WingVIn";
-    property <string> detail: App.local-build ? App.version : root.restoring
+    property <string> detail: App.local-build && !root.busy ? (root.failed ? Locale.t(root.error) : App.update-offer != "" ? App.version + "  →  " + App.update-offer : App.version) : root.restoring
             ? Locale.fill(Locale.fill(App.windows ? "{date} · {subject}" : Locale.t("{date} · {subject}. Older builds may not support channel switching."), "date", App.previous-builds[root.selected].date), "subject", App.previous-builds[root.selected].subject)
         : root.busy ? (App.update-progress.detail-value == "" ? Locale.t(App.update-progress.detail) : Locale.fill(Locale.t(App.update-progress.detail), "", App.update-progress.detail-value)) : root.failed ? Locale.t(root.error) : !App.has-install ? Locale.fill(Locale.t(App.running), "", App.running-value) : "";
     property <int> step: App.update-progress.stage == UpdateStage.sync ? 0 : App.update-progress.stage == UpdateStage.verify ? 1
@@ -3864,8 +3864,14 @@ component UpdatesPage inherits ScrollView {
                                 activate => { App.restore-build(root.selected); }
                             }
                         }
-                        if App.local-build: Action { label: Locale.t("Download update"); icon: "download"; enabled: App.free;
-                            activate => { App.open("https://github.com/Lczinzxxz/lx_amd/releases"); }
+                        if App.local-build && !root.busy && !App.checking: HorizontalLayout {
+                            spacing: Ink.space-3;
+                            Action { label: Locale.t("Check for updates"); icon: "refresh"; enabled: App.free;
+                                activate => { App.check-updates(); }
+                            }
+                            if App.update-offer != "": Action { label: Locale.t("Update and restart"); icon: "download"; kind: ActionKind.primary; enabled: App.free;
+                                activate => { App.update(); }
+                            }
                         }
                         if !App.local-build && !root.restoring && !root.busy && !App.restart-offered && !App.checking && !App.by-nix && (App.has-install || !App.windows): HorizontalLayout {
                             spacing: Ink.space-3;
@@ -3961,7 +3967,7 @@ component UpdatesPage inherits ScrollView {
                     help: Locale.t("When WingVIn opens, it installs available updates and restarts.");
                     Toggle { label: Locale.t("Auto Update"); checked: App.auto-update; enabled: !root.busy; toggled(value) => { App.set-auto-update(value); } }
                 }
-                if App.has-install && !App.local-build: Row { title: Locale.t("Update notifications"); control-width: 44px; divider: false;
+                if App.has-install: Row { title: Locale.t("Update notifications"); control-width: 44px; divider: false;
                     Toggle { label: Locale.t("Update notifications"); checked: App.notify-updates; toggled(value) => { App.set-update-notice(value); } } }
             }
         }

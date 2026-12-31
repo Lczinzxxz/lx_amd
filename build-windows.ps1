@@ -15,7 +15,7 @@ $env:CC_x86_64_pc_windows_msvc = "clang-cl"
 $env:CXX_x86_64_pc_windows_msvc = "clang-cl"
 & cargo build --release --target x86_64-pc-windows-msvc -p pengvin
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-foreach ($mod in "cheat-menu", "villain-wear", "wasted-extender", "radio-volume", "spotify-radio", "lobo-claus") {
+foreach ($mod in "lx-menu", "villain-wear", "wasted-extender", "spotify-radio") {
     & cargo build --release --target x86_64-pc-windows-msvc -p $mod
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }

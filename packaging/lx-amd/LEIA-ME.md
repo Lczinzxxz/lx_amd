@@ -5,9 +5,9 @@ Abra o instalador para preparar o launcher e selecionar a sua instalação do jo
 ## Jogar e atualizar
 
 - O LX Menu vem desativado. Ative-o em **Mods** para abrir com **F5** no modo história. O menu funciona com o VISE desligado.
-- **Alt+Enter** alterna entre janela e tela cheia. O **F3** exibe o desempenho e a versão do LX AMD.
+- **Alt+Enter** alterna entre janela e tela cheia. O **F3** usa o painel do LX AMD nos dois motores. Dentro do DirectX 12, o **F9** abre os detalhes do motor.
 - **Jogar** usa o perfil selecionado. **Preparar shaders** trabalha com o cache do motor selecionado, com andamento e cancelamento. Jogue uma vez no DirectX 12 para registrar os pipelines antes de prepará-los.
-- **Mods → Explorar** busca e instala pacotes do catálogo PengVIn com distribuição para Windows. Esses mods usam a interface do Vulkan. No DirectX 12, o F5 abre o menu de história do LX DXR.
+- **Mods → Explorar** busca e instala pacotes do catálogo PengVIn com distribuição para Windows. Esses mods usam a interface do Vulkan. O F5 abre o LX Menu com a mesma interface nos dois motores.
 - **Configurações → Importar e exportar** contém a importação de saves e os botões para abrir os dados e o cache. Leve a pasta do LX AMD quando mover o portátil. Se o jogo estiver em outro caminho no novo PC, selecione a pasta dele.
 - **Configurações → Atualizações → Baixar atualização** abre os lançamentos do LX AMD. Execute o EXE da versão nova com o jogo e o launcher fechados.
 - Os dados do LX DXR 2.0.3 continuam no local do portátil antigo. Importe os saves compatíveis com a opção do launcher ao mudar de motor.

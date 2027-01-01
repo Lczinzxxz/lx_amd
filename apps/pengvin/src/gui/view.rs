@@ -109,10 +109,10 @@ impl Snapshot {
             let inherited_monitor = values.inherited.iter().find(|entry| entry.key == "display.monitor")
                 .and_then(|entry| entry.value.as_ref()?.as_str()).map(str::to_owned);
             #[cfg(windows)]
-            let dxr_dlss = crate::run::dxr::offers_dlss(&resolved.settings, &gpus);
+            let features = crate::run::dxr::graphics_features(&resolved.settings, &gpus);
             #[cfg(not(windows))]
-            let dxr_dlss = false;
-            let mut entries = entries(&resolved, values.current, &connectors, dxr_dlss);
+            let features = (false, false, 0);
+            let mut entries = entries(&resolved, values.current, &connectors, features);
             #[cfg(not(windows))]
             entries.retain(|entry| entry.key != "driver.game_engine");
             let files = driver.dlss_files(&resolved.settings, &gpus);
@@ -314,7 +314,7 @@ fn entries(
     resolved: &Resolved,
     mut entries: Vec<Entry>,
     connectors: &[pengvin_linux::drm::ConnectorInfo],
-    dxr_dlss: bool,
+    (dxr, dxr_dlss, dxr_dlss_frames): (bool, bool, u8),
 ) -> Vec<Entry> {
     use crate::settings::{FrameGeneration, NeuralLayers, NeuralModel};
     let display = &resolved.settings.display;
@@ -470,6 +470,7 @@ fn entries(
                 entry.value = Some(Choice::new(&selected, "").value);
                 entry.help = match selected {
                     Upscaler::Xess if !resolved.settings.verified_xess() => en("XeSS installs before launch."),
+                    Upscaler::Xess if dxr => en("Intel XeSS on DirectX 12."),
                     Upscaler::Xess => en("Intel XeSS on Vulkan."),
                     Upscaler::Dlss if dxr_dlss => en("DirectX 12 installs the required DLSS components before launch."),
                     Upscaler::Dlss if !Step::Dlss.installed(&resolved.settings) => {
@@ -513,17 +514,41 @@ fn entries(
                 entry.help = match display.upscaler {
                     Upscaler::Off => en("Requires upscaling."),
                     Upscaler::Title if display.render_scale.is_some() => en("Overridden by render scale."),
-                    Upscaler::Title if !resolved.settings.title.menu => en("Requires the WingVIn page in the pause menu (General)."),
+                    Upscaler::Title if !dxr && !resolved.settings.title.menu => en("Requires the LX AMD page in the pause menu (General)."),
                     _ => "",
                 };
             }
             shared::FRAME_GENERATION => {
                 if let Shape::Choice { options, .. } = &mut entry.shape {
-                    options.retain(|option| fsr || option.value.as_str() == Some("off"));
-                    if cfg!(windows) {
-                        let nvidia = [FrameGeneration::Lite, FrameGeneration::Full].map(|mode| Choice::new(&mode, "").value);
-                        options.retain(|option| !nvidia.contains(&option.value));
+                    if dxr {
+                        options.retain(|option| match option.value.as_str() {
+                            Some("off") => true,
+                            Some("fsr" | "xefg") => display.upscaler != Upscaler::Off,
+                            Some("full") => display.upscaler != Upscaler::Off && dxr_dlss_frames >= 2,
+                            Some("lite") => display.frame_generation == FrameGeneration::Lite,
+                            _ => false,
+                        });
+                        for option in options {
+                            if matches!(option.value.as_str(), Some("full" | "lite")) {
+                                option.label = en("DLSS Frame Generation").into();
+                            }
+                        }
+                    } else {
+                        options.retain(|option| fsr || option.value.as_str() == Some("off"));
+                        if cfg!(windows) {
+                            options.retain(|option| !matches!(option.value.as_str(), Some("lite" | "full")));
+                        }
                     }
+                }
+                if dxr {
+                    entry.help = if display.upscaler == Upscaler::Off {
+                        en("Choose an upscaler to enable frame generation.")
+                    } else if dxr_dlss_frames >= 2 {
+                        en("DLSS Frame Generation requires an RTX 40 or newer and Windows GPU scheduling.")
+                    } else {
+                        en("Frame generation with FSR or Intel XeFG.")
+                    };
+                    continue;
                 }
                 let missing = match display.frame_generation {
                     FrameGeneration::Off => false,
@@ -546,13 +571,18 @@ fn entries(
             "display.frame_generation_frames" => {
                 entry.title = en("Multiplier").into();
                 let labels = ["2×","3×","4×","5×","6×"];
-                let count = if fsr_gen { 4 } else { labels.len() };
-                if fsr_gen {
+                let count = if dxr {
+                    match display.frame_generation {
+                        FrameGeneration::Lite | FrameGeneration::Full => usize::from(dxr_dlss_frames.max(2) - 1),
+                        _ => 1,
+                    }
+                } else if fsr_gen { 4 } else { labels.len() };
+                if fsr_gen || dxr {
                     entry.value = Some(i64::from(display.frame_generation_frames.get()).min(count as i64 + 1).into());
                 }
                 entry.shape = Shape::Choice { open:false, options: labels[..count].iter().enumerate()
                     .map(|(i,label)| Choice::new(&(i+2),*label)).collect() };
-                entry.help = if mfg && !Step::FsrMfg.installed(&resolved.settings) { en("FSR Multi-Frame Generation installs before launch.") }
+                entry.help = if !dxr && mfg && !Step::FsrMfg.installed(&resolved.settings) { en("FSR Multi-Frame Generation installs before launch.") }
                     else if fsr_gen { en("Includes the rendered frame. The screen shows at most its refresh rate.") }
                     else { en("Includes the rendered frame. Limited by the driver and swapchain.") };
             }

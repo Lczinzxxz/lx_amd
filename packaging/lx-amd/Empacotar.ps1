@@ -6,6 +6,7 @@ param(
     [Parameter(Mandatory)][string]$Vise,
     [Parameter(Mandatory)][string]$Output,
     [string]$NgxRuntime,
+    [string]$DxrIntelRuntime,
     [Parameter(Mandatory)][string]$DxrRuntime
 )
 $ErrorActionPreference = 'Stop'
@@ -31,11 +32,22 @@ foreach ($file in $files) {
 foreach ($component in @('fsr4','mesa-inst','rr','xefg','xess')) {
     Copy-Item -LiteralPath (Join-Path $Runtime ('deps/' + $component)) -Destination (Join-Path $payload 'deps') -Recurse
 }
+if ($DxrIntelRuntime) {
+    $xefg = Join-Path $payload 'deps/xefg'
+    Copy-Item -LiteralPath (Join-Path $DxrIntelRuntime 'libxell.dll') -Destination $xefg
+    Copy-Item -LiteralPath (Join-Path $DxrIntelRuntime 'LICENSE.txt') -Destination (Join-Path $xefg 'Intel-XeSS-DX12-LICENSE.txt')
+}
 if ($NgxRuntime) {
     $ngx = Join-Path $payload 'deps/lx-ngx'
     [void][IO.Directory]::CreateDirectory($ngx)
     foreach ($file in @('lx-ngx.dll', 'nvngx_dlss.dll', 'nvngx_dlssd.dll', 'NVIDIA-DLSS-LICENSE.txt')) {
         Copy-Item -LiteralPath (Join-Path $NgxRuntime $file) -Destination $ngx
+    }
+    if (Test-Path -LiteralPath (Join-Path $NgxRuntime 'NVIDIA-STREAMLINE-LICENSE.txt') -PathType Leaf) {
+        foreach ($file in @('sl.interposer.dll', 'sl.common.dll', 'sl.dlss.dll', 'sl.dlss_g.dll', 'sl.reflex.dll',
+            'sl.pcl.dll', 'nvngx_dlssg.dll', 'NVIDIA-STREAMLINE-LICENSE.txt', 'NVIDIA-STREAMLINE-THIRD-PARTY.md')) {
+            Copy-Item -LiteralPath (Join-Path $NgxRuntime $file) -Destination $ngx
+        }
     }
 }
 $stock = Join-Path $Runtime 'built-in'
@@ -61,15 +73,22 @@ foreach ($license in @('LICENSE-LIF', 'LICENSE-KEROSENE.txt')) {
 Copy-Item -LiteralPath $Vise -Destination (Join-Path $bundledMods 'vise/vise.dll') -Force
 $dxrTools = Join-Path $bundled 'lx-dxr'
 New-Item -ItemType Directory -Path $dxrTools -Force | Out-Null
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Preparar-DXR.ps1') -Destination $dxrTools -Force
+foreach ($file in 'Preparar-DXR.ps1', 'Graficos-DXR.ini') {
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $dxrTools -Force
+}
 $dxrChecksums = Join-Path $DxrRuntime 'verificacao-lx.json'
 $checksums = ConvertFrom-Json -InputObject (Get-Content -LiteralPath $dxrChecksums -Raw)
-foreach ($binary in @('lx_dxr-lx.exe','lx_dxr_nvidia-lx.exe')) {
+$dxrFiles = @('lx_dxr-lx.exe','lx_dxr_nvidia-lx.exe',
+    'menu-historia/shvi_core.dll','menu-historia/plugins/lx_menu.asi',
+    'menu-historia/natives/1794606036.json','menu-historia/trainer_models.txt')
+foreach ($binary in $dxrFiles) {
     $engine = Join-Path $DxrRuntime $binary
     if ((Get-FileHash -LiteralPath $engine -Algorithm SHA256).Hash -ne $checksums.$binary) {
         throw "O executavel $binary nao confere com a compilacao."
     }
-    Copy-Item -LiteralPath $engine -Destination $dxrTools -Force
+    $target = Join-Path $dxrTools $binary
+    $null = New-Item -ItemType Directory -Path (Split-Path -Parent $target) -Force
+    Copy-Item -LiteralPath $engine -Destination $target -Force
 }
 Copy-Item -LiteralPath $dxrChecksums -Destination $dxrTools -Force
 Copy-Item -LiteralPath $Launcher -Destination (Join-Path $payload 'LX AMD.exe')

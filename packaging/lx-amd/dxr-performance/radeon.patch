@@ -1,0 +1,276 @@
+diff --git a/crates/larp-gpu/src/pipeline.rs b/crates/larp-gpu/src/pipeline.rs
+--- a/crates/larp-gpu/src/pipeline.rs
++++ b/crates/larp-gpu/src/pipeline.rs
+@@ -1156,6 +1156,7 @@
+ pub(crate) mod host;
+ mod make;
+ mod manifest;
++mod prepare_guard;
+
+ pub use make::set_render_phases_pending;
+ pub(crate) use make::render_phases_ready;
+@@ -1239,7 +1240,6 @@
+ pub fn save_pipeline_cache() {
+     blobs::end();
+     blobs::save_created();
+-    used::save_stall_costs();
+     crate::shader_cache::packed::report();
+     blobs::report_grouped();
+ }
+diff --git a/crates/larp-gpu/src/pipeline/blobs.rs b/crates/larp-gpu/src/pipeline/blobs.rs
+--- a/crates/larp-gpu/src/pipeline/blobs.rs
++++ b/crates/larp-gpu/src/pipeline/blobs.rs
+@@ -49,6 +49,7 @@
+ use std::sync::{Arc, Condvar, Mutex, OnceLock};
+ use std::time::{Duration, Instant};
+
++use windows::Win32::Foundation::E_OUTOFMEMORY;
+ use windows::Win32::Graphics::Direct3D12::*;
+ use windows::Win32::Graphics::Dxgi::{
+     DXGI_ERROR_DEVICE_HUNG, DXGI_ERROR_DEVICE_REMOVED, DXGI_ERROR_DEVICE_RESET,
+@@ -426,6 +427,7 @@
+         _ => {}
+     }
+     super::used::save_replay();
++    super::used::save_stall_costs();
+     if let Some(Err(error)) = super::manifest::flush() {
+         tracing::warn!(%error, "pipeline warm manifest: could not save");
+     }
+@@ -982,6 +984,8 @@
+     if made.is_ok() {
+         // The driver's cache files grow and are read as it makes pipelines.
+         crate::drivercache::pipeline_made();
++    } else if made.as_ref().is_err_and(|error| error.code() == E_OUTOFMEMORY) {
++        super::make::note_driver_refusal();
+     }
+     made
+ }
+@@ -1710,7 +1714,7 @@
+     }
+ }
+
+-/// Called once a second by the host's sweep: at most
++/// Called by the host's sweep and after a measured wait: at most
+ /// every 20 s, when the title created pipelines the list lacks or
+ /// entries were written since the last time, the writer appends to the
+ /// list and says the counts.
+@@ -1718,18 +1722,22 @@
+     static LAST: AtomicU64 = AtomicU64::new(0);
+     static WRITTEN: AtomicU64 = AtomicU64::new(0);
+     let now = crate::host::now_ms();
+-    if now < LAST.load(Relaxed) + 20_000 {
++    let last = LAST.load(Relaxed);
++    if now < last + 20_000 {
+         return;
+     }
+     let written = COUNTS.written.load(Relaxed);
+-    if !super::created::waiting()
++    if !super::used::stall_costs_waiting()
++        && !super::created::waiting()
+         && !super::used::replay_waiting()
+         && !super::manifest::dirty()
+         && WRITTEN.load(Relaxed) == written
+     {
+         return;
+     }
+-    LAST.store(now, Relaxed);
++    if LAST.compare_exchange(last, now, Relaxed, Relaxed).is_err() {
++        return;
++    }
+     WRITTEN.store(written, Relaxed);
+     send(Job::Created);
+ }
+diff --git a/crates/larp-gpu/src/pipeline/make.rs b/crates/larp-gpu/src/pipeline/make.rs
+--- a/crates/larp-gpu/src/pipeline/make.rs
++++ b/crates/larp-gpu/src/pipeline/make.rs
+@@ -2668,6 +2668,13 @@
+
+ /// The standalone prepare command warms the cache for the next process.
+ static OFFLINE_PREPARE: OnceLock<()> = OnceLock::new();
++static PREPARE_DRIVER_REFUSALS: AtomicU64 = AtomicU64::new(0);
++
++pub(super) fn note_driver_refusal() {
++    if OFFLINE_PREPARE.get().is_some() {
++        PREPARE_DRIVER_REFUSALS.fetch_add(1, Ordering::Relaxed);
++    }
++}
+
+ /// Fill the same on-disk library as a title run, using only recorded recipes.
+ pub(crate) fn prepare_listed(limit: Option<usize>) -> Result<(), &'static str> {
+@@ -2686,6 +2693,7 @@
+     if !workers() {
+         return Err("host pipeline workers could not start");
+     }
++    let compiled_before = super::blobs::MADE.load(Ordering::Relaxed);
+     listed(limit, false);
+     let mut observed = (false, 0, 0);
+     let mut last_progress = Instant::now();
+@@ -2693,6 +2701,14 @@
+     loop {
+         let catalog_queued = LISTED_QUEUED.load(Ordering::Acquire);
+         let waiting = WAITING.load(Ordering::Acquire);
++        let refused = PREPARE_DRIVER_REFUSALS.load(Ordering::Relaxed);
++        let compiled = super::blobs::MADE.load(Ordering::Relaxed).saturating_sub(compiled_before);
++        if super::prepare_guard::refuses(refused, compiled, avail_memory_headroom)
++            && super::blobs::MADE.load(Ordering::Relaxed) == compiled_before
++        {
++            tracing::warn!(refused, "LX pipelines: driver repeatedly refused new work despite available memory");
++            return Err("pipeline preparation stopped after repeated driver memory errors; existing cache files were kept");
++        }
+         if catalog_queued && waiting == 0 {
+             return Ok(());
+         }
+diff --git a/crates/larp-gpu/src/pipeline/used.rs b/crates/larp-gpu/src/pipeline/used.rs
+--- a/crates/larp-gpu/src/pipeline/used.rs
++++ b/crates/larp-gpu/src/pipeline/used.rs
+@@ -28,7 +28,9 @@
+
+ use std::collections::{HashMap, HashSet};
+ use std::io::{self, Read, Write};
++use std::os::windows::fs::OpenOptionsExt;
+ use std::path::{Path, PathBuf};
++use std::sync::atomic::{AtomicBool, Ordering};
+ use std::sync::{LazyLock, Mutex, OnceLock};
+ use std::time::Duration;
+
+@@ -369,8 +371,8 @@
+         let mut ordered = prioritize_entry(&recorded, &slow, &critical, limit);
+         let additional = measured_stall_candidates(&ordered, true);
+         ordered.extend(additional);
++        prioritize_measured_entry_compute(&mut ordered, costs);
+         if prepare_compute {
+-            prioritize_measured_entry_compute(&mut ordered, costs);
+             reserve_slow_play_compute(&mut ordered, prefetch_play);
+         }
+         let members = ordered.iter().cloned().collect();
+@@ -384,6 +386,7 @@
+ type StallCosts = [HashMap<String, u16>; 4];
+ static STARTUP_STALLS: OnceLock<StallCosts> = OnceLock::new();
+ static OBSERVED_STALLS: LazyLock<Mutex<StallCosts>> = LazyLock::new(Mutex::default);
++static STALL_COSTS_DIRTY: AtomicBool = AtomicBool::new(false);
+
+ fn stall_group(compute: bool, entering: bool) -> usize {
+     usize::from(compute) + 2 * usize::from(!entering)
+@@ -427,12 +430,17 @@
+     assert_eq!(keys, ["entry-long", "entry-short", "play", "unknown"]);
+ }
+
+-fn record_cost(bucket: &mut HashMap<String, u16>, key: &str, cost: u16) {
++fn record_cost(bucket: &mut HashMap<String, u16>, key: &str, cost: u16) -> bool {
+     if let Some(previous) = bucket.get_mut(key) {
+-        *previous = (*previous).max(cost);
++        if cost > *previous {
++            *previous = cost;
++            return true;
++        }
+     } else if bucket.len() < STALL_COST_LIMIT * 4 {
+         bucket.insert(key.to_owned(), cost);
+-    }
++        return true;
++    }
++    false
+ }
+
+ fn parse_stall_costs(text: &str) -> StallCosts {
+@@ -542,18 +550,42 @@
+ }
+
+ pub(super) fn note_stall(key: &str, compute: bool, entering: bool, wait: Duration) {
+-    let mut costs = OBSERVED_STALLS.lock().unwrap_or_else(|e| e.into_inner());
+     let cost = wait.as_millis().min(u128::from(MAX_WAIT_MS)) as u16;
+-    record_cost(&mut costs[stall_group(compute, entering)], key, cost);
++    {
++        let mut costs = OBSERVED_STALLS.lock().unwrap_or_else(|e| e.into_inner());
++        if record_cost(&mut costs[stall_group(compute, entering)], key, cost) {
++            STALL_COSTS_DIRTY.store(true, Ordering::Release);
++        }
++    }
++    // A long dispatch can stop frame maintenance, so it must wake the cache writer itself.
++    if stall_costs_waiting() {
++        super::blobs::save_soon();
++    }
++}
++
++pub(super) fn stall_costs_waiting() -> bool {
++    STALL_COSTS_DIRTY.load(Ordering::Acquire)
+ }
+
+ pub(super) fn save_stall_costs() {
+     use std::fmt::Write as _;
+-    let observed = OBSERVED_STALLS.lock().unwrap_or_else(|e| e.into_inner());
+-    if observed.iter().all(HashMap::is_empty) {
++    static SAVE: Mutex<()> = Mutex::new(());
++    let _save = SAVE.lock().unwrap_or_else(|e| e.into_inner());
++    if !stall_costs_waiting() {
+         return;
+     }
+     let Some(dir) = super::blobs::scoped() else { return };
++    let lock_path = dir.join("lx-stall-cost-v1-pipelines.lock");
++    let Ok(_lease) = std::fs::create_dir_all(&dir).and_then(|()| {
++        std::fs::OpenOptions::new().write(true).create(true).truncate(false).share_mode(0).open(lock_path)
++    }) else { return };
++    let observed = {
++        let costs = OBSERVED_STALLS.lock().unwrap_or_else(|e| e.into_inner());
++        if !STALL_COSTS_DIRTY.swap(false, Ordering::AcqRel) {
++            return;
++        }
++        costs.clone()
++    };
+     let mut merged = read_stall_costs(&dir);
+     for (group, current) in merged.iter_mut().zip(observed.iter()) {
+         for (key, &cost) in current {
+@@ -571,8 +603,11 @@
+     }
+     let tmp = dir.join(format!("{STALL_COST_FILE}.{}.tmp", std::process::id()));
+     if let Err(error) = std::fs::write(&tmp, text).and_then(|()| std::fs::rename(&tmp, dir.join(STALL_COST_FILE))) {
++        STALL_COSTS_DIRTY.store(true, Ordering::Release);
+         let _ = std::fs::remove_file(&tmp);
+         tracing::debug!(%error, "LX pipelines: could not save measured wait costs");
++    } else {
++        tracing::debug!("LX pipelines: saved measured wait costs");
+     }
+ }
+
+diff --git a/crates/larp-gpu/src/pipeline/prepare_guard.rs b/crates/larp-gpu/src/pipeline/prepare_guard.rs
+new file mode 100644
+--- /dev/null
++++ b/crates/larp-gpu/src/pipeline/prepare_guard.rs
+@@ -0,0 +1,38 @@
++//! Offline preparation stops on repeated driver OOM when Windows still has memory.
++//! The guard does not run in play and never invalidates the existing library.
++
++const REFUSALS: u64 = 128;
++const HEADROOM: u64 = 4 << 30;
++
++pub(super) fn refuses(
++    failures: u64,
++    new_pipelines: u64,
++    headroom: impl FnOnce() -> Option<(u64, u64)>,
++) -> bool {
++    failures >= REFUSALS
++        && new_pipelines == 0
++        && headroom().is_some_and(|(commit, physical)| commit >= HEADROOM && physical >= HEADROOM)
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn stops_when_every_new_pipeline_is_refused_despite_memory_headroom() {
++        assert!(refuses(REFUSALS, 0, || Some((HEADROOM, HEADROOM))));
++    }
++
++    #[test]
++    fn tolerates_individual_refusals_and_mixed_results() {
++        assert!(!refuses(REFUSALS - 1, 0, || panic!("too few failures to sample")));
++        assert!(!refuses(REFUSALS, 1, || panic!("a new pipeline was built")));
++    }
++
++    #[test]
++    fn leaves_real_or_unknown_memory_pressure_to_the_existing_guards() {
++        assert!(!refuses(REFUSALS, 0, || None));
++        assert!(!refuses(REFUSALS, 0, || Some((HEADROOM - 1, HEADROOM))));
++        assert!(!refuses(REFUSALS, 0, || Some((HEADROOM, HEADROOM - 1))));
++    }
++}

@@ -13869,3 +13869,21 @@ msgstr "Salvo em {time}"
 
 msgid "{label}, saved {time}"
 msgstr "{label}, salvo em {time}"
+
+msgid "Intel XeSS on DirectX 12."
+msgstr "Intel XeSS no DirectX 12."
+
+msgid "Requires the LX AMD page in the pause menu (General)."
+msgstr "Requer a página LX AMD no menu de pausa (Geral)."
+
+msgid "Choose an upscaler to enable frame generation."
+msgstr "Escolha um upscaler para ativar a geração de quadros."
+
+msgid "DLSS Frame Generation requires an RTX 40 or newer and Windows GPU scheduling."
+msgstr "A geração de quadros DLSS exige uma RTX 40 ou mais recente e agendamento de GPU no Windows."
+
+msgid "Frame generation with FSR or Intel XeFG."
+msgstr "Geração de quadros com FSR ou Intel XeFG."
+
+msgid "DLSS Frame Generation"
+msgstr "Geração de quadros DLSS"

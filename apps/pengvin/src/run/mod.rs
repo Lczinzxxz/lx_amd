@@ -537,6 +537,16 @@ fn started(asked: &Asked, command: &str, wanted: &Wanted<'_>, reporter: &Reporte
             }
         }
         Err(failures) => {
+            #[cfg(windows)]
+            let mut failures = failures;
+            #[cfg(windows)]
+            if play && failures.iter().any(|failure| matches!(failure, Failure::Driver(_))) {
+                match dxr::after_vulkan_failure(asked, reporter) {
+                    Ok(Some(code)) => return code,
+                    Ok(None) => {}
+                    Err(dxr_failure) => failures.push(dxr_failure),
+                }
+            }
             if play && let Some(first) = failures.first() {
                 crate::diagnostics::Recorder::refused(first, step);
             }

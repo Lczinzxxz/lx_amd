@@ -1,0 +1,657 @@
+diff --git a/apps/larp/src/main.rs b/apps/larp/src/main.rs
+--- a/apps/larp/src/main.rs
++++ b/apps/larp/src/main.rs
+@@ -354,8 +354,7 @@
+         Command::Recommend => Ok(recommend::run()?),
+         #[cfg(windows)]
+         Command::Adapter => {
+-            let ((name, vram, vendor, rebar), caps) = larp_gpu::adapter_probe_details()
+-                .ok_or_else(|| anyhow::anyhow!("nenhuma placa D3D12 selecionável"))?;
++            let ((name, vram, vendor, rebar), caps) = larp_gpu::adapter_probe_details()?;
+             let rebar = match rebar {
+                 Some(true) => "on",
+                 Some(false) => "off",
+@@ -425,6 +424,10 @@
+             card_budget,
+             title_args,
+         } => {
++            #[cfg(target_arch = "x86_64")]
++            if execute && !std::arch::is_x86_feature_detected!("avx2") {
++                anyhow::bail!("Este jogo exige um processador que ofereça AVX2.");
++            }
+             if execute {
+                 // Install crash/abort handlers and reserve the low-4 GiB cushion
+                 // before nvapi64 / driver DLLs / proxy mods execute in-process.
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -3637,19 +3637,19 @@
+ 
+ /// The actual adapter selected by the layer, without starting a title.
+ pub fn adapter_probe() -> Option<(String, u64, u32, Option<bool>)> {
+-    adapter_probe_details().map(|(adapter, _)| adapter)
++    adapter_probe_details().ok().map(|(adapter, _)| adapter)
+ }
+ 
+ /// Capabilities and the driver on the adapter used by the engine; the first
+ /// four fields of the original adapter probe remain available to launchers.
+-pub fn adapter_probe_details() -> Option<((String, u64, u32, Option<bool>), String)> {
++pub fn adapter_probe_details() -> windows::core::Result<((String, u64, u32, Option<bool>), String)> {
+     // SAFETY: create a D3D12 device and query its DXGI adapter. No title is loaded.
+     let (device, desc, driver) = unsafe {
+-        let device = create_host_device().ok()?;
+-        let factory = CreateDXGIFactory2::<IDXGIFactory6>(DXGI_CREATE_FACTORY_FLAGS(0)).ok()?;
+-        let adapter = factory.EnumAdapterByLuid::<IDXGIAdapter3>(device.GetAdapterLuid()).ok()?;
++        let device = create_host_device()?;
++        let factory = CreateDXGIFactory2::<IDXGIFactory6>(DXGI_CREATE_FACTORY_FLAGS(0))?;
++        let adapter = factory.EnumAdapterByLuid::<IDXGIAdapter3>(device.GetAdapterLuid())?;
+         let driver = adapter.CheckInterfaceSupport(&IDXGIDevice::IID).ok();
+-        (device, crate::realcard::real_desc(adapter.GetDesc1().ok()?), driver)
++        (device, crate::realcard::real_desc(adapter.GetDesc1()?), driver)
+     };
+     let vram = desc.DedicatedVideoMemory as u64;
+     let end = desc.Description.iter().position(|&ch| ch == 0).unwrap_or(desc.Description.len());
+@@ -3661,7 +3661,7 @@
+         None
+     };
+     let caps = adapter_caps(&device, driver);
+-    Some(((name, vram, desc.VendorId, reported_rebar(vram, upload, cvv)), caps))
++    Ok(((name, vram, desc.VendorId, reported_rebar(vram, upload, cvv)), caps))
+ }
+ 
+ fn adapter_caps(device: &ID3D12Device, driver: Option<i64>) -> String {
+@@ -3719,6 +3719,9 @@
+ /// that lacks `D3D12_OPTIONS12.EnhancedBarriersSupported`. Falls back to the
+ /// default adapter if `IDXGIFactory6` enumeration yields none.
+ unsafe fn create_host_device() -> windows::core::Result<ID3D12Device> {
++    // A packaged GPU-specific engine must use the selected GPU. Changing GPU
++    // here would also change the correct shader and frame generation options.
++    let exact_selection = std::env::var_os("LX_DXR_PCI").is_some();
+     let mut last_err: Option<windows::core::Error> = None;
+     let mut refused_fallback: Option<ID3D12Device> = None;
+     match lx_adapter() {
+@@ -3734,6 +3737,12 @@
+                             required_shader_caps(barycentrics_supported(&dev), mesh_shaders_supported(&dev)),
+                             RequiredShaderCaps::Refused { .. }
+                         ) {
++                            if exact_selection {
++                                return Err(windows::core::Error::new(
++                                    DXGI_ERROR_UNSUPPORTED,
++                                    "A GPU selecionada não oferece barycentrics ou Mesh Shaders / Shader Model 6.6.",
++                                ));
++                            }
+                             tracing::warn!("host device: launcher-selected adapter lacks required shader caps; falling back to auto-selection");
+                             refused_fallback.get_or_insert(dev);
+                         } else {
+@@ -3741,11 +3750,17 @@
+                         }
+                     }
+                     Err(e) => {
++                        if exact_selection {
++                            return Err(e);
++                        }
+                         tracing::warn!(error = %e, "host device: launcher-selected adapter lacks enhanced barriers; falling back to auto-selection");
+                         last_err = Some(e);
+                     }
+                 },
+                 Err(e) => {
++                    if exact_selection {
++                        return Err(e);
++                    }
+                     tracing::warn!(error = %e, "host device: launcher-selected adapter failed D3D12CreateDevice; falling back to auto-selection");
+                     last_err = Some(e);
+                 }
+@@ -3753,6 +3768,9 @@
+         }
+         Ok(None) => {}
+         Err(e) => {
++            if exact_selection {
++                return Err(e);
++            }
+             tracing::warn!(error = %e, "host device: querying LX_DXR_ADAPTER failed; falling back to auto-selection");
+             last_err = Some(e);
+         }
+@@ -20203,9 +20221,15 @@
+ /// Honor the launcher GPU selection for the shared renderer. Without a
+ /// selection, preserve D3D12's usual adapter choice for command-line runs.
+ pub(crate) fn lx_adapter() -> windows::core::Result<Option<IDXGIAdapter1>> {
+-    let Ok(name) = std::env::var("LX_DXR_ADAPTER") else { return Ok(None) };
++    let pci = std::env::var("LX_DXR_PCI").ok();
++    let wanted_id = pci.as_deref().map(|key| {
++        key.split_once(':').and_then(|(vendor, device)| {
++            Some((u32::from_str_radix(vendor, 16).ok()?, u32::from_str_radix(device, 16).ok()?))
++        }).ok_or_else(|| windows::core::Error::new(windows::Win32::Foundation::E_INVALIDARG, "ID PCI inválido para o LX DXR."))
++    }).transpose()?;
++    let name = std::env::var("LX_DXR_ADAPTER").unwrap_or_default();
+     let wanted = name.trim();
+-    if wanted.is_empty() {
++    if wanted_id.is_none() && wanted.is_empty() {
+         return Ok(None);
+     }
+     // SAFETY: DXGI enumerates immutable adapter descriptions.
+@@ -20217,13 +20241,26 @@
+                 Err(error) if error.code() == DXGI_ERROR_NOT_FOUND => break,
+                 Err(error) => return Err(error),
+             };
+-            let info = adapter.GetDesc1()?;
++            let Ok(info) = adapter.GetDesc1() else { continue };
++            if info.Flags & (DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32) != 0 {
++                continue;
++            }
+             let end = info.Description.iter().position(|&c| c == 0).unwrap_or(info.Description.len());
+-            if String::from_utf16_lossy(&info.Description[..end]).trim().eq_ignore_ascii_case(wanted) {
+-                tracing::info!(adapter = %wanted, "LX selected the launcher GPU");
++            let name = String::from_utf16_lossy(&info.Description[..end]);
++            let matches = wanted_id.map_or_else(
++                || name.trim().eq_ignore_ascii_case(wanted),
++                |id| id == (info.VendorId, info.DeviceId),
++            );
++            if matches {
++                tracing::info!(adapter = %name, vendor = info.VendorId, device = info.DeviceId, "LX selected the launcher GPU");
+                 return Ok(Some(adapter));
+             }
+         }
++    }
++    if let Some(pci) = pci {
++        return Err(windows::core::Error::new(
++            DXGI_ERROR_NOT_FOUND, format!("A GPU PCI {pci} não está disponível no DirectX 12."),
++        ));
+     }
+     tracing::warn!(adapter = %wanted, "host device: LX_DXR_ADAPTER not found; falling back to automatic selection");
+     Ok(None)
+diff --git a/crates/larp-gpu/src/overlay/perf.rs b/crates/larp-gpu/src/overlay/perf.rs
+--- a/crates/larp-gpu/src/overlay/perf.rs
++++ b/crates/larp-gpu/src/overlay/perf.rs
+@@ -73,61 +73,104 @@
+     }
+ }
+ 
++#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
++#[repr(u32)]
++enum Level {
++    Off,
++    Mini,
++    Fps,
++    Frame,
++    Full,
++    Ultra,
++}
++
++impl Level {
++    const ALL: [Self; 6] = [Self::Off, Self::Mini, Self::Fps, Self::Frame, Self::Full, Self::Ultra];
++
++    fn parse(value: &str) -> Self {
++        match value.trim().to_ascii_lowercase().as_str() {
++            "" | "0" | "off" => Self::Off,
++            "fps" => Self::Fps,
++            "frame" => Self::Frame,
++            "full" | "big" | "medium" | "2" => Self::Full,
++            "ultra" => Self::Ultra,
++            _ => Self::Mini,
++        }
++    }
++
++    fn next(self) -> Self {
++        Self::ALL[(self as usize + 1) % Self::ALL.len()]
++    }
++}
++
+ const UNREAD: u32 = u32::MAX;
+-/// What the panel shows: [`OFF`], [`SMALL`] (F3: one line) or [`MEDIUM`] (F9: the full panel).
+ static TOGGLES: AtomicU32 = AtomicU32::new(UNREAD);
+ static SAMPLER: Mutex<Option<Sampler>> = Mutex::new(None);
+ static PRESENTS: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
+ static PANEL_GENERATION: AtomicU64 = AtomicU64::new(0);
+ static NATIVE_FRAMES: AtomicU64 = AtomicU64::new(0);
+ static PANEL_SENDER: OnceLock<Option<std::sync::mpsc::SyncSender<PanelFrame>>> = OnceLock::new();
+-const OFF: u32 = 0;
+-const SMALL: u32 = 1;
+-const MEDIUM: u32 = 2;
+ const MINUTE_MS: f32 = 60_000.0;
+ 
+-/// The size now, read from `LARP_PERF_OVERLAY` the first time (`1` or any other value but `0`: the small panel, F3;
+-/// `full`, `big`, `medium` or `2`: the full panel, F9).
+-fn toggles() -> u32 {
++/// Same levels and order as the Vulkan HUD. Legacy runtime values still work.
++fn level() -> Level {
+     let state = TOGGLES.load(Ordering::Acquire);
+-    if state != UNREAD {
+-        return state;
+-    }
+-    let start = match std::env::var("LARP_PERF_OVERLAY").unwrap_or_default().trim().to_ascii_lowercase().as_str() {
+-        "" | "0" | "off" => OFF,
+-        "full" | "big" | "medium" | "2" => MEDIUM,
+-        _ => SMALL,
+-    };
+-    let _ = TOGGLES.compare_exchange(UNREAD, start, Ordering::AcqRel, Ordering::Acquire);
+-    TOGGLES.load(Ordering::Acquire)
+-}
+-
+-/// Shows `size`, or hides the panel when it is the one shown already.
+-fn switch(size: u32) {
+-    let now = toggles();
+-    let next = if now == size { OFF } else { size };
++    if let Some(level) = Level::ALL.get(state as usize) {
++        return *level;
++    }
++    let start = Level::parse(&std::env::var("LARP_PERF_OVERLAY").unwrap_or_default());
++    let _ = TOGGLES.compare_exchange(UNREAD, start as u32, Ordering::AcqRel, Ordering::Acquire);
++    Level::ALL[TOGGLES.load(Ordering::Acquire) as usize]
++}
++
++fn change_level(change: impl FnOnce(Level) -> Level) {
+     let mut sampler = SAMPLER.lock().unwrap_or_else(|error| error.into_inner());
+-    TOGGLES.store(next, Ordering::Release);
+-    if next == OFF {
++    let next = change(level());
++    TOGGLES.store(next as u32, Ordering::Release);
++    tracing::info!(level = ?next, "performance HUD");
++    if next == Level::Off {
+         PANEL_GENERATION.fetch_add(1, Ordering::Release);
+         *sampler = None;
+         super::hide_corner();
+     }
+ }
+ 
+-/// Whether the full panel is the one shown (what the readings of the sensors wait for).
+-pub(super) fn is_medium() -> bool {
+-    toggles() == MEDIUM && (shows(Part::Cpu) || shows(Part::Gpu))
++fn switch(target: Level) {
++    change_level(|current| if current == target { Level::Off } else { target });
++}
++
++pub(super) fn needs_sensors() -> bool {
++    level() >= Level::Frame && (shows(Part::Cpu) || shows(Part::Gpu))
+ }
+ 
+ /// F9: the full panel, or off.
+ pub fn toggle() {
+-    switch(MEDIUM);
+-}
+-
+-/// F3: the small panel (the rate, the frame time and the 1 % low), or off.
++    switch(Level::Full);
++}
++
++/// Controller shortcut for the one-line HUD.
+ pub fn toggle_small() {
+-    switch(SMALL);
++    switch(Level::Mini);
++}
++
++/// F3: advance one level per press.
++pub fn cycle() {
++    change_level(Level::next);
++}
++
++#[test]
++fn performance_levels_cycle_like_vulkan_and_keep_legacy_settings() {
++    for pair in Level::ALL.windows(2) {
++        assert_eq!(pair[0].next(), pair[1]);
++    }
++    assert_eq!(Level::Ultra.next(), Level::Off);
++    for (setting, expected) in [
++        ("0", Level::Off), ("1", Level::Mini), ("2", Level::Full),
++        ("off", Level::Off), ("mini", Level::Mini), ("fps", Level::Fps),
++        ("frame", Level::Frame), ("full", Level::Full), ("Ultra", Level::Ultra),
++    ] {
++        assert_eq!(Level::parse(setting), expected, "{setting}");
++    }
+ }
+ 
+ /// Count each actual, successful Present, including frames from the FG pacer.
+@@ -191,7 +234,7 @@
+     let presents = || PRESENTS.each_ref().map(|n| n.load(Ordering::Relaxed));
+     crate::frame_trace::sample(presents);
+     let generation = PANEL_GENERATION.load(Ordering::Acquire);
+-    if toggles() == OFF {
++    if level() == Level::Off {
+         return;
+     }
+     let sample = Sample {
+@@ -221,8 +264,8 @@
+ 
+ fn take_panel_frame(frame: PanelFrame) {
+     let mut sampler = SAMPLER.lock().unwrap_or_else(|error| error.into_inner());
+-    let size = TOGGLES.load(Ordering::Acquire);
+-    if size == OFF || size == UNREAD || frame.generation != PANEL_GENERATION.load(Ordering::Acquire) {
++    let level = level();
++    if level == Level::Off || frame.generation != PANEL_GENERATION.load(Ordering::Acquire) {
+         return;
+     }
+     let sample = frame.sample;
+@@ -258,7 +301,7 @@
+     }
+     state.samples.push_back(sample);
+     let rates = state.samples.front().and_then(|first| sample.since(*first));
+-    let panel = if size == SMALL { state.small(rates) } else { state.panel(rates) };
++    let panel = if level == Level::Mini { state.small(rates) } else { state.panel(rates, level) };
+     super::show_in_corner(panel);
+ }
+ 
+@@ -480,10 +523,13 @@
+ }
+ 
+ impl Sampler {
+-    /// F9's panel: the frame rate and times, the processor and the card, what the picture is
+-    /// drawn with, and the memory by pools.
+-    fn panel(&self, rates: Option<Rates>) -> Panel {
++    fn panel(&self, rates: Option<Rates>, level: Level) -> Panel {
+         let before = shows(Part::Cost).then(Instant::now);
++        let timing = level >= Level::Frame;
++        let display = level >= Level::Full;
++        let details = level == Level::Ultra;
++        let graphs = timing && shows(Part::Graphs);
++        let specs = display && shows(Part::Specs);
+         let loading = crate::pipeline::holding_input();
+         let rates = rates.filter(|_| !loading);
+         let native = rates.as_ref().map_or("--".into(), |rates| decimal(rates.native));
+@@ -505,10 +551,10 @@
+             heading.push(right(ms, Tone::Dim));
+         }
+         let mut rows = vec![Row { band: Band::Plain, spans: heading }];
+-        if show_rate || shows(Part::Specs) || shows(Part::Graphs) {
++        if show_rate || specs || graphs {
+             rows.push(Row { band: Band::Rule, spans: Vec::new() });
+         }
+-        if shows(Part::Specs) {
++        if specs {
+             rows.push(Row { band: Band::Plain, spans: vec![span(0, &self.hardware.label, Tone::Dim)] });
+         }
+         if show_rate {
+@@ -521,24 +567,31 @@
+                 spans: vec![span(0, if loading { "CARREGANDO" } else { "FPS NATIVOS" }, Tone::Dim), span(RIGHT_METRIC, fg_label, Tone::Dim)],
+             });
+         }
+-        if shows(Part::Graphs) {
++        if graphs {
+             let bars = self.history.iter().map(|ms| (((ms / 66.7).clamp(0.0, 1.0) * 255.0) as u8, ACCENT)).collect();
+             rows.push(Row { band: Band::Bars(bars), spans: Vec::new() });
++            if !self.history.is_empty() {
++                let mut sorted: Vec<_> = self.history.iter().copied().collect();
++                sorted.sort_unstable_by(f32::total_cmp);
++                let last = sorted.len() - 1;
++                for (name, percentile) in [("P50", 50), ("P95", 95), ("P99", 99), ("MAX", 100)] {
++                    rows.push(line(name, format!("{} MS", decimal(f64::from(sorted[last * percentile / 100]))), Tone::Value));
++                }
++            }
+         }
+         if show_rate {
+             // The slowest hundredth and thousandth of the last minute's frames, and the longest.
+-            if let Some([one, tenth, longest]) = frame_lows(self.minute.iter().copied()) {
++            if let Some([one, tenth, _]) = frame_lows(self.minute.iter().copied()) {
+                 rows.push(line("1% BAIXO", rate_and_time(one), Tone::Value));
+                 rows.push(line("0,1% BAIXO", rate_and_time(tenth), Tone::Value));
+-                rows.push(line("MAIS LONGO", rate_and_time(longest), Tone::Dim));
+             } else {
+-                for label in ["1% BAIXO", "0,1% BAIXO", "MAIS LONGO"] {
++                for label in ["1% BAIXO", "0,1% BAIXO"] {
+                     rows.push(line(label, "-", Tone::Dim));
+                 }
+             }
+         }
+         // The processor and the card, as a hardware monitor shows them.
+-        if shows(Part::Cpu) || shows(Part::Gpu) {
++        if timing && (shows(Part::Cpu) || shows(Part::Gpu)) {
+             let reading = super::sensors::latest().unwrap_or_default();
+             let joined = |parts: &[Option<String>]| {
+                 let parts: Vec<&str> = parts.iter().flatten().map(String::as_str).collect();
+@@ -551,13 +604,13 @@
+                 if let Some(cpu) = joined(&[percent(reading.cpu), clock(reading.cpu_mhz)]) {
+                     hardware.push(line("CPU", cpu, Tone::Value));
+                 }
+-                if let Some(core) = reading.cpu_core {
++                if let Some(core) = reading.cpu_core.filter(|_| details) {
+                     hardware.push(line("NUCLEO MAIS USADO", format!("{core:.0}%"), if core >= 95.0 { Tone::Fixed } else { Tone::Value }));
+                 }
+-                if let Some(game) = reading.cpu_game {
++                if let Some(game) = reading.cpu_game.filter(|_| details) {
+                     hardware.push(line("JOGO", format!("{game:.0}%"), Tone::Value));
+                 }
+-                if let Some(thread) = reading.cpu_thread {
++                if let Some(thread) = reading.cpu_thread.filter(|_| details) {
+                     let tone = if thread >= 95.0 { Tone::Fixed } else { Tone::Value };
+                     hardware.push(line("THREAD MAIS OCUPADA", format!("{thread:.0}%"), tone));
+                 }
+@@ -567,10 +620,10 @@
+                 if let Some(gpu) = joined(&[percent(reading.gpu), clock(reading.gpu_mhz), celsius]) {
+                     hardware.push(line("GPU", gpu, if reading.gpu_hot { Tone::Fixed } else { Tone::Value }));
+                 }
+-                if let Some(clock) = clock(reading.vram_mhz) {
++                if let Some(clock) = clock(reading.vram_mhz).filter(|_| details) {
+                     hardware.push(line("CLOCK DA VRAM", clock, Tone::Value));
+                 }
+-                if let Some(rpm) = reading.fan_rpm {
++                if let Some(rpm) = reading.fan_rpm.filter(|_| details) {
+                     hardware.push(line("VENTOINHA", format!("{rpm} RPM"), Tone::Value));
+                 }
+                 if let Some(power) = percent(reading.power) {
+@@ -591,14 +644,17 @@
+             None if larp_core::TITLE_SCENE_NATIVE.load(Ordering::Relaxed) => "DESLIGADO",
+             None => "DO JOGO",
+         };
+-        if shows(Part::Picture) || shows(Part::Memory) || shows(Part::Pipelines) {
++        if display && (shows(Part::Picture) || shows(Part::Memory) || (details && shows(Part::Pipelines))) {
+             rows.push(Row { band: Band::Rule, spans: Vec::new() });
+         }
+-        if shows(Part::Picture) {
++        if display && shows(Part::Picture) {
++            if let Some(output) = std::env::var_os("LARP_RESOLUTION") {
++                rows.push(line("RESOLUCAO", output.to_string_lossy(), Tone::Value));
++            }
+             rows.push(line("UPSCALER", upscaler, Tone::Value));
+         }
+         // Memory: the PC's and the card's.
+-        if shows(Part::Memory) {
++        if display && shows(Part::Memory) {
+             let installed = self.hardware.installed_ram;
+             let used_ram = crate::host::memory_status().map(|m| m.ullTotalPhys.saturating_sub(m.ullAvailPhys));
+             let game = crate::host::private_resident();
+@@ -610,7 +666,9 @@
+                     tone,
+                 ));
+             }
+-            rows.push(line("COMMIT", format!("{} GB", decimal(gib(crate::host::private_bytes()))), Tone::Value));
++            if details {
++                rows.push(line("COMMIT", format!("{} GB", decimal(gib(crate::host::private_bytes()))), Tone::Value));
++            }
+             if let Some(g) = crate::host::host().and_then(|h| h.video_memory_groups()) {
+                 let over = |group: [u64; 4]| if group[1] > group[0] { Tone::Fixed } else { Tone::Value };
+                 let [budget, used, ..] = g[0];
+@@ -622,22 +680,24 @@
+                         format!("{} / {} GiB", decimal(gib(used)), decimal(gib(budget))),
+                         over(g[0]),
+                     ));
+-                    if let Some(figures) = crate::cardmem::figures() {
++                    if let Some(figures) = crate::cardmem::figures().filter(|_| details) {
+                         let target = figures.target();
+                         let tone = if used > target { Tone::Fixed } else { Tone::Value };
+                         rows.push(line("META DE VRAM", format!("{} GiB", decimal(gib(target))), tone));
+                     }
+-                    let remaining = (i128::from(budget) - i128::from(used)) >> 20;
+-                    rows.push(line("MARGEM DO SISTEMA", format!("{remaining} MiB"), over(g[0])));
++                    if details {
++                        let remaining = (i128::from(budget) - i128::from(used)) >> 20;
++                        rows.push(line("MARGEM DO SISTEMA", format!("{remaining} MiB"), over(g[0])));
++                    }
+                 }
+                 pools(&mut rows, g[0][0], g[0][1]);
+-                if g[1][1] >= 1 << 29 {
++                if details && g[1][1] >= 1 << 29 {
+                     rows.push(line("COMPARTILHADA", format!("{} / {} GB", decimal(gib(g[1][1])), decimal(gib(g[1][0]))), over(g[1])));
+                 }
+             }
+         }
+         // Host pipelines made and loaded so far, and those being made now.
+-        if shows(Part::Pipelines) {
++        if details && shows(Part::Pipelines) {
+             let [made, loaded, making, waiting] = crate::pipeline::host_counts();
+             rows.push(line("PIPELINES", format!("{}", made + loaded), Tone::Value));
+             if waiting > 0 {
+diff --git a/crates/larp-gpu/src/overlay/sensors.rs b/crates/larp-gpu/src/overlay/sensors.rs
+--- a/crates/larp-gpu/src/overlay/sensors.rs
++++ b/crates/larp-gpu/src/overlay/sensors.rs
+@@ -138,7 +138,7 @@
+     let mut card_tried = false;
+     loop {
+         std::thread::sleep(EVERY);
+-        if !super::perf::is_medium() {
++        if !super::perf::needs_sensors() {
+             // Nothing kept while the panel does not ask: the counters and the adapter let go.
+             counters = None;
+             card = None;
+diff --git a/crates/larp-gpu/src/pipeline/blobs.rs b/crates/larp-gpu/src/pipeline/blobs.rs
+--- a/crates/larp-gpu/src/pipeline/blobs.rs
++++ b/crates/larp-gpu/src/pipeline/blobs.rs
+@@ -821,6 +821,11 @@
+         && bytes[16..HEADER] == blake3::hash(&bytes[HEADER..]).as_bytes()[..16]
+ }
+ 
++fn sharing_violation(error: &std::io::Error) -> bool {
++    // ERROR_SHARING_VIOLATION / ERROR_LOCK_VIOLATION.
++    matches!(error.raw_os_error(), Some(32 | 33))
++}
++
+ /// The entry named `name`: still in the writer's queue, or on disk.
+ fn read(store: &Store, name: &str) -> Found {
+     let cache_only = BUILD_OPTIONS.get().cache_only;
+@@ -842,12 +847,21 @@
+     let bytes = if cache_only {
+         std::fs::File::open(path).and_then(|file| read_capped(file, HEADER + STARTUP_BLOB_BYTES))
+     } else {
+-        std::fs::read(path).map(Some)
++        std::fs::read(&path).or_else(|error| {
++            if !sharing_violation(&error) {
++                return Err(error);
++            }
++            // A scanner or a backup may hold this entry briefly. Let it go
++            // once before a required draw starts compiling the PSO again.
++            std::thread::sleep(Duration::from_millis(5));
++            std::fs::read(&path)
++        }).map(Some)
+     };
+     let found = match bytes {
+         Ok(None) => Found::Absent,
+-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Found::Absent,
+-        Err(_) => Found::Damaged,
++        // Unreadable entries are not corruption. If the required path builds
++        // a replacement in memory, the writer leaves the existing file alone.
++        Err(_) => Found::Absent,
+         Ok(Some(bytes)) => {
+             if valid_file_blob(&bytes) { Found::Blob(BlobData::File(bytes)) } else { Found::Damaged }
+         }
+diff --git a/crates/larp-gpu/src/pipeline/make.rs b/crates/larp-gpu/src/pipeline/make.rs
+--- a/crates/larp-gpu/src/pipeline/make.rs
++++ b/crates/larp-gpu/src/pipeline/make.rs
+@@ -72,7 +72,7 @@
+     /// This post-gameplay graphics pipeline occupies an unused lookahead slot.
+     graphics_lookahead: AtomicBool,
+     /// The startup lookahead may load a cached PSO only until asked.
+-    startup_cached_shadow: AtomicBool,
++    startup_cache_only: AtomicBool,
+     offered_for_lookahead: AtomicBool,
+     /// Draws and dispatches dropped while it was being made: how many, the
+     /// first and the last frame ([`note_dropped`]).
+@@ -114,7 +114,7 @@
+             measured_play_disk: AtomicBool::new(false),
+             entry_compute: AtomicU16::new(0),
+             graphics_lookahead: AtomicBool::new(false),
+-            startup_cached_shadow: AtomicBool::new(false),
++            startup_cache_only: AtomicBool::new(false),
+             offered_for_lookahead: AtomicBool::new(false),
+             #[cfg(feature = "diagnostics")]
+             dropped: Mutex::new(None),
+@@ -142,7 +142,7 @@
+             measured_play_disk: AtomicBool::new(false),
+             entry_compute: AtomicU16::new(0),
+             graphics_lookahead: AtomicBool::new(false),
+-            startup_cached_shadow: AtomicBool::new(false),
++            startup_cache_only: AtomicBool::new(false),
+             offered_for_lookahead: AtomicBool::new(false),
+             #[cfg(feature = "diagnostics")]
+             dropped: Mutex::new(None),
+@@ -295,7 +295,7 @@
+             }
+             probe = Some((expected, status));
+         }
+-        let cached_shadow = self.startup_cached_shadow.load(Ordering::Acquire) && self.unasked();
++        let cached_shadow = self.startup_cache_only.load(Ordering::Acquire) && self.unasked();
+         let (mut made, skipped) = if cached_shadow {
+             let made = if startup_shadow_has_headroom(avail_memory_headroom()) {
+                 std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| super::blobs::with_cached_blob(host)))
+@@ -2145,7 +2145,7 @@
+             return true;
+         }
+         if cached_shadow {
+-            p.startup_cached_shadow.store(true, Ordering::Release);
++            p.startup_cache_only.store(true, Ordering::Release);
+             STARTUP_SHADOW_QUEUED.fetch_add(1, Ordering::Relaxed);
+         }
+         if p.asked.load(Ordering::Relaxed) != u64::MAX {
+@@ -2464,6 +2464,8 @@
+ 
+ /// Start the recorded frame's pipelines while the title is at startup.
+ fn prefetch_slow() {
++    const COMPILE_LIMIT: usize = 96;
++    const REUSE_LIMIT: usize = 192;
+     let spawned = std::thread::Builder::new().name("lx-slow-pipelines".into()).spawn(|| {
+         let Some(initial) = prefetch_budget() else {
+             tracing::info!("LX pipelines: startup history preparation skipped at the memory floor");
+@@ -2473,12 +2475,13 @@
+         let _active = PrefetchActiveGuard;
+         let began = Instant::now();
+         let compute_only = startup_compute_prefetch();
+-        let limit = if compute_only { initial.keep.min(96) } else { initial.keep };
++        let limit = if compute_only { initial.keep.min(REUSE_LIMIT) } else { initial.keep };
+         let recipes = super::created::slow_recipes(limit, compute_only);
+         let mut in_flight: Vec<Arc<Pending>> = Vec::new();
+         let mut batch_end = 0;
+         let mut submitted = 0;
+         let mut quad_variants = 0;
++        let mut cache_only_submitted = 0;
+         let stop = 'prefetch: {
+             for (index, (recipe, shaders, quad)) in recipes.into_iter().enumerate() {
+                 if index == batch_end {
+@@ -2524,6 +2527,11 @@
+                 } else {
+                     base
+                 };
++                // Extra slots reuse native PSOs from this adapter and driver.
++                if compute_only && index >= COMPILE_LIMIT && pending.computes() {
++                    pending.startup_cache_only.store(true, Ordering::Release);
++                    cache_only_submitted += 1;
++                }
+                 queue(&pending);
+                 if compute_only {
+                     // The first simulation tick can precede the first rendered world
+@@ -2538,7 +2546,7 @@
+             None
+         };
+         if submitted != 0 || stop.is_some() {
+-            tracing::info!(submitted, quad_variants, compute_only, stop = stop.unwrap_or("catalog exhausted"), ms = began.elapsed().as_millis() as u64,
++            tracing::info!(submitted, quad_variants, compute_only, cache_only_submitted, stop = stop.unwrap_or("catalog exhausted"), ms = began.elapsed().as_millis() as u64,
+                 "LX pipelines: early preparation from the catalog ended");
+         }
+     });
+diff --git a/crates/larp-hle/src/modules/gameinput.rs b/crates/larp-hle/src/modules/gameinput.rs
+--- a/crates/larp-hle/src/modules/gameinput.rs
++++ b/crates/larp-hle/src/modules/gameinput.rs
+@@ -520,8 +520,7 @@
+     }
+ }
+ 
+-/// The performance panel's keys: F3 shows the small one (one line), F9 the full one; a key
+-/// pressed again hides its panel, the other switches to its own. Neither reaches the title.
++/// F3 cycles the HUD levels and F9 toggles the full panel. Neither reaches the title.
+ fn perf_key(mut keys: Vec<KeyState>) -> Vec<KeyState> {
+     const SMALL_KEY: u8 = 0x72;
+     const FULL_KEY: u8 = 0x78;
+@@ -530,7 +529,7 @@
+         let held = keys.iter().any(|k| k.virtual_key == key);
+         if HELD[i].swap(held, Ordering::Relaxed) != held && held {
+             if i == 0 {
+-                larp_gpu::overlay::perf::toggle_small();
++                larp_gpu::overlay::perf::cycle();
+             } else {
+                 larp_gpu::overlay::perf::toggle();
+             }

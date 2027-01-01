@@ -361,14 +361,14 @@ pengvin_core::section! {
         #[title = "Even Frame Pacing"]
         #[help = "Spaces generated frames more evenly."]
         pub frame_catch_up: bool = true,
-        #[title = "Paced FSR 2×"]
-        #[help = "Smoother frame timing at 2×."]
+        #[title = "Paced FSR 2Ã—"]
+        #[help = "Smoother frame timing at 2Ã—."]
         pub fsr_paced: bool = false,
         #[title = "Paced FSR Compatibility Mode"]
         #[help = "Avoids stalls and timeouts, though motion may feel less smooth."]
         pub fsr_graphics_present: bool = false,
         #[title = "FSR Motion Artifact Reduction"]
-        #[help = "Reduces trails around lights and fast-moving edges in SDR FSR 2×."]
+        #[help = "Reduces trails around lights and fast-moving edges in SDR FSR 2Ã—."]
         pub fsr_motion: FsrMotion = FsrMotion::Off,
         #[title = "Generated Frame Lean"]
         #[help = "FSR 3x and up: higher shows less ghosting but looks a little less smooth."]
@@ -937,7 +937,7 @@ pengvin_core::section! {
         #[help = "Play voices on the controller over USB or Bluetooth. On Windows the main output plays them too."]
         pub controller_speaker: bool = true,
         #[title = "Speakers"]
-        #[help = "Auto uses the default output’s speaker layout and falls back to stereo."]
+        #[help = "Auto uses the default outputâ€™s speaker layout and falls back to stereo."]
         pub speakers: pengvin_hle::settings::Speakers = pengvin_hle::settings::Speakers::Auto,
     }
 }
@@ -1028,7 +1028,7 @@ pengvin_core::section! {
         #[help = "The detailed vibration made for the PS5 controller, on any controller. Off, only the simple rumble."]
         pub full_vibration: bool = true,
         #[title = "Steam Controller HD Haptics"]
-        #[help = "Use WingVIn’s rumble strength for detailed grip feedback over USB or the Puck."]
+        #[help = "Use WingVInâ€™s rumble strength for detailed grip feedback over USB or the Puck."]
         pub steam_haptics: bool = true,
         #[title = "USB Haptics Strength"]
         #[help = "How strongly a wired DualSense's haptics play."]
@@ -1200,7 +1200,7 @@ pengvin_core::choices!(open Vulkan {
     Vulkan::Auto => "Auto",
     Vulkan::Radv => "Patched RADV",
     Vulkan::Host => "NVIDIA Driver",
-    Vulkan::Nvk => "NVK on NVIDIA’s Kernel Driver",
+    Vulkan::Nvk => "NVK on NVIDIAâ€™s Kernel Driver",
 });
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -1682,7 +1682,7 @@ pengvin_core::section! {
         pub console_overlay: bool = false,
         #[help = "Run a file of console commands when the title starts."]
         pub console_script: Option<Place> = None,
-        #[help = "Assign console commands to letters, digits or F1–F12, e.g. F7=get display.output."]
+        #[help = "Assign console commands to letters, digits or F1â€“F12, e.g. F7=get display.output."]
         pub console_binds: Vec<String> = Vec::new(),
         #[help = "Logs GPU calls that may be stalled. Disable markers to run a benchmark."]
         pub marks: bool = false,
@@ -1806,7 +1806,7 @@ pengvin_core::section! {
         pub always: Option<KeyScript> = None,
         #[help = "Keys pressed at set times after the title's menu first opens, written as in always. Not with benchmark_flight."]
         pub menu: Option<KeyScript> = None,
-        #[help = "Keys timed from when a frame's draws fall in [low, high]: { keys = \"…\", draws = [low, high] }. They replace always."]
+        #[help = "Keys timed from when a frame's draws fall in [low, high]: { keys = \"â€¦\", draws = [low, high] }. They replace always."]
         pub world: Option<WorldKeys> = None,
     }
 }
@@ -1911,11 +1911,11 @@ pub fn parsed(key: &str, raw: &str) -> Result<toml::Value, String> {
 }
 
 pub fn binding_file(path: &Path) -> Result<String, String> {
-    let meta = path.metadata().map_err(|err| format!("Couldn’t open key bindings: {err}"))?;
+    let meta = path.metadata().map_err(|err| format!("Couldnâ€™t open key bindings: {err}"))?;
     if !meta.is_file() || meta.len() > 1_048_576 {
         return Err("Choose a key bindings file up to 1 MB.".to_owned());
     }
-    std::fs::read_to_string(path).map_err(|e| format!("Couldn’t read key bindings: {e}"))
+    std::fs::read_to_string(path).map_err(|e| format!("Couldnâ€™t read key bindings: {e}"))
 }
 
 pub fn valid_profile(name: &str) -> bool {
@@ -2048,7 +2048,16 @@ fn edited(text: &str, profile: Option<&str>, changes: &[(&str, Option<&toml::Val
         if let Some(layer) = profile.and_then(|name| layers.profile.get(name)) {
             display.apply(&layer.display, "display", &Source::File, &mut origins);
         }
-        if display.fidelityfx().preset().is_none() && display.frame_generation != FrameGeneration::Off {
+        let mut driver = Driver::default();
+        driver.apply(&layers.driver, "driver", &Source::File, &mut origins);
+        if let Some(layer) = profile.and_then(|name| layers.profile.get(name)) {
+            driver.apply(&layer.driver, "driver", &Source::File, &mut origins);
+        }
+        let dxr_upscaling = cfg!(windows) && driver.game_engine != GameEngine::Vulkan
+            && display.upscaler != Upscaler::Off;
+        if !dxr_upscaling && display.fidelityfx().preset().is_none()
+            && display.frame_generation != FrameGeneration::Off
+        {
             set_in(&mut document, profile, "display.frame_generation", Some(&"off".into()))?;
         }
     }
@@ -3338,6 +3347,21 @@ mod tests {
     fn resolved(text: &str, profile: Option<&str>, flags: &[Flag]) -> Resolved {
         let (_dir, file) = config(text);
         resolve(Some(&file), profile, flags).expect("the config resolves")
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn dxr_keeps_configured_dlss_frame_generation_with_dlss_upscaling() {
+        let engine = toml::Value::try_from(GameEngine::DirectX12).unwrap();
+        let initial = format!("[driver]\ngame_engine = {engine}\n[display]\nupscaler = \"dlss\"\n");
+        let fg = toml::Value::String("full".into());
+        let saved = edited(&initial, None, &[("display.frame_generation", Some(&fg))]).unwrap();
+        let document: toml::Value = saved.parse().unwrap();
+        assert_eq!(document["display"]["frame_generation"].as_str(), Some("full"));
+        let off = toml::Value::String("off".into());
+        let saved = edited(&saved, None, &[("display.upscaler", Some(&off))]).unwrap();
+        let document: toml::Value = saved.parse().unwrap();
+        assert_eq!(document["display"]["frame_generation"].as_str(), Some("off"));
     }
 
     #[test]

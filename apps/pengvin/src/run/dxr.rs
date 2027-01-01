@@ -1,18 +1,20 @@
 //! Runs the published LX DirectX 12 engine through the same Play action.
 use std::collections::BTreeMap;
 use std::fs::{self, File};
-use std::io::Write;
+use std::io::{BufRead, BufReader, Write};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode, Stdio};
+use std::process::{Command, ExitCode, ExitStatus, Stdio};
+use std::time::{Duration, Instant};
 
+use pengvin_core::config::Source;
 use pengvin_core::gpu::{AMD, Gpu, NVIDIA};
 use pengvin_core::hud::Level;
 use pengvin_core::paths;
 use pengvin_game::frame_rate::Interval;
 use pengvin_game::resolution::{Fsr4Preset, Upscaler};
 use pengvin_gpu::console::Console;
-use pengvin_gpu::vk::host::{MenuFacts, Rdna};
+use pengvin_gpu::vk::{cuda::Architecture, host::{MenuFacts, Rdna}};
 use pengvin_hle::settings::SkipBink;
 use serde::Deserialize;
 
@@ -20,7 +22,7 @@ use super::failure::{At, Failure};
 use super::{Asked, Event, Reporter, child, clock, driver, record, session};
 #[cfg(feature = "launcher")]
 use crate::gui::preferences::Preferences;
-use crate::settings::{FrameGeneration, GameEngine, Settings};
+use crate::settings::{FrameGeneration, GameEngine, Resolved, Settings};
 
 const ENGINE_FOLDER: &str = "motores/lx-dxr";
 const PLAN_SCRIPT: &str = "built-in/lx-dxr/Preparar-DXR.ps1";
@@ -49,6 +51,9 @@ fn selected<'a>(settings: &Settings, cards: &'a [Gpu]) -> Option<&'a Gpu> {
     match settings.driver.game_engine {
         GameEngine::Vulkan => None,
         GameEngine::Auto => gpu(settings, cards).filter(|card| card.vendor == NVIDIA && supported(card)),
+        GameEngine::DirectX12 if settings.driver.gpu.is_none() => cards.iter()
+            .filter(|card| driver::runnable(card) && supported(card))
+            .max_by_key(|card| driver::gpu_rank(card)),
         GameEngine::DirectX12 => gpu(settings, cards).filter(|card| supported(card)),
     }
 }
@@ -57,8 +62,21 @@ pub(crate) fn requested(settings: &Settings, cards: &[Gpu]) -> bool {
     settings.driver.game_engine == GameEngine::DirectX12 || selected(settings, cards).is_some()
 }
 
-pub(crate) fn offers_dlss(settings: &Settings, cards: &[Gpu]) -> bool {
-    selected(settings, cards).is_some_and(|card| card.vendor == NVIDIA)
+fn dlss_frame_limit(card: &Gpu) -> u8 {
+    if card.vendor != NVIDIA {
+        return 0;
+    }
+    match card.device_id().and_then(Architecture::of_device) {
+        Some(Architecture::Ada) => 2,
+        Some(Architecture::Blackwell) => 4,
+        _ => 0,
+    }
+}
+
+#[cfg(feature = "launcher")]
+pub(crate) fn graphics_features(settings: &Settings, cards: &[Gpu]) -> (bool, bool, u8) {
+    let card = selected(settings, cards);
+    (requested(settings, cards), card.is_some_and(|gpu| gpu.vendor == NVIDIA), card.map_or(0, dlss_frame_limit))
 }
 
 fn title(settings: &Settings) -> Result<&Path, Failure> {
@@ -98,7 +116,8 @@ struct Plan {
     profile: BTreeMap<String, String>,
 }
 
-fn presentation(settings: &Settings, warm: bool) -> serde_json::Value {
+fn presentation(resolved: &Resolved, card: &Gpu, warm: bool) -> serde_json::Value {
+    let settings = &resolved.settings;
     #[cfg(feature = "launcher")]
     let (christmas, locale) = {
         let preferences = Preferences::load().ok();
@@ -125,9 +144,12 @@ fn presentation(settings: &Settings, warm: bool) -> serde_json::Value {
         _ => None,
     };
     let perf = match settings.display.perf_hud {
-        Level::Off => "0",
-        Level::Mini | Level::Fps => "1",
-        _ => "full",
+        Level::Off => "off",
+        Level::Mini => "mini",
+        Level::Fps => "fps",
+        Level::Frame => "frame",
+        Level::Full => "full",
+        Level::Ultra => "ultra",
     };
     let generator = match settings.display.frame_generation {
         FrameGeneration::Off => "off",
@@ -145,15 +167,25 @@ fn presentation(settings: &Settings, warm: bool) -> serde_json::Value {
         "fps": fps,
         "hdr": settings.display.hdr,
         "perf": perf,
+        "perf_corner": settings.display.perf_hud_corner,
+        "perf_scale": settings.display.perf_hud_scale,
+        "perf_alpha": settings.display.perf_hud_alpha,
+        "perf_background": settings.display.perf_hud_background,
         "texture_drop": settings.display.texture_detail.drop(),
         "skip_intro": settings.title.skip_bink != SkipBink::Off,
+        "skip_start": settings.title.skip_press_play,
         "fsr3": settings.display.upscaler == Upscaler::Fsr3,
         "fsr4_lite": settings.display.fsr4_model.short() == "lite",
         "generator": generator,
+        "dlss_frames": dlss_frame_limit(card),
+        "fg_frames": settings.display.frame_generation_frames.get(),
+        "dlss_preset": (!matches!(resolved.origins.of("display.dlss_preset"), Source::Default))
+            .then_some(settings.display.dlss_preset),
     })
 }
 
-fn prepare(settings: &Settings, card: &Gpu, log: &File, warm: bool) -> Result<Plan, Failure> {
+fn prepare(resolved: &Resolved, card: &Gpu, log: &File, warm: bool) -> Result<Plan, Failure> {
+    let settings = &resolved.settings;
     let script = paths::home().join(PLAN_SCRIPT);
     let console = if settings.title.console == Console::SeriesX { "series-x" } else { "series-s" };
     let upscaler = match settings.display.upscaler {
@@ -183,7 +215,7 @@ fn prepare(settings: &Settings, card: &Gpu, log: &File, warm: bool) -> Result<Pl
         .arg("-Console").arg(console)
         .arg("-Upscaler").arg(upscaler)
         .arg("-Qualidade").arg(quality)
-        .env("LX_DXR_LAUNCH_OPTIONS", presentation(settings, warm).to_string());
+        .env("LX_DXR_LAUNCH_OPTIONS", presentation(resolved, card, warm).to_string());
     let menu_state = settings.title.mods.as_ref()
         .and_then(|folder| fs::read_to_string(folder.join(".pengvin/state.toml")).ok());
     if menu_state.as_deref().and_then(|text| text.parse::<toml::Value>().ok())
@@ -219,6 +251,93 @@ fn prepare(settings: &Settings, card: &Gpu, log: &File, warm: bool) -> Result<Pl
     Ok(plan)
 }
 
+fn engine_command(plan: &Plan, log: &File) -> Result<Command, Failure> {
+    let mut command = Command::new(&plan.binary);
+    command.current_dir(plan.binary.parent().expect("validated executable"))
+        .stdin(Stdio::null())
+        .stdout(log.try_clone().at("DXR log")?)
+        .stderr(log.try_clone().at("DXR log")?)
+        .creation_flags(0x08000000);
+    for (key, _) in std::env::vars_os() {
+        let text = key.to_string_lossy().to_ascii_uppercase();
+        if ["LARP_", "DARNER_", "VICTORY_", "JAXE_", "LX_DXR_", "LX_MENU_", "VK_"].iter().any(|prefix| text.starts_with(prefix)) {
+            command.env_remove(key);
+        }
+    }
+    command.envs(&plan.profile);
+    Ok(command)
+}
+
+fn run_game(plan: &Plan, log: &File) -> Result<ExitStatus, Failure> {
+    let mut game = engine_command(plan, log)?.args(&plan.arguments).spawn().at(plan.binary.display())?;
+    let _tracked = child::track(game.id() as i32);
+    game.wait().at(plan.binary.display())
+}
+
+/// Restart only for a device failure before the title presents its first frame.
+fn startup_device_failure(lines: impl IntoIterator<Item = impl AsRef<str>>) -> bool {
+    let mut failed = false;
+    for line in lines {
+        let line = line.as_ref();
+        if line.contains("resolution     title presented a ") {
+            return false;
+        }
+        failed |= line.contains("DXGI_ERROR_DEVICE_REMOVED") || line.contains("DXGI_ERROR_DEVICE_HUNG")
+            || line.contains("DXGI_ERROR_DEVICE_RESET") || line.contains("host GPU failure: host GPU device removed");
+    }
+    failed
+}
+
+#[test]
+fn only_retries_device_failure_before_the_first_title_frame() {
+    let failure = "larp: host GPU failure: host GPU device removed after 12 submissions";
+    let presented = "resolution     title presented a 1280x720 primary plane";
+    assert!(startup_device_failure(["DXGI_ERROR_DEVICE_HUNG"]));
+    assert!(startup_device_failure([failure]));
+    assert!(!startup_device_failure([presented, failure]));
+    assert!(!startup_device_failure(["pipelines: driver declined cached blob"]));
+}
+
+/// Probe before the title is loaded, so Auto can change engines safely.
+fn probe_driver(plan: &Plan, log: &File, path: &Path) -> Result<(), Failure> {
+    let mut probe = engine_command(plan, log)?.arg("adapter").spawn().at(plan.binary.display())?;
+    let _tracked = child::track(probe.id() as i32);
+    let began = Instant::now();
+    loop {
+        if let Some(status) = probe.try_wait().at("Diagnóstico DirectX 12")? {
+            return if status.success() { Ok(()) } else {
+                Err(Failure::Driver(format!("O driver não conseguiu iniciar o DirectX 12 ({status}). Veja {}.", path.display())))
+            };
+        }
+        if began.elapsed() >= Duration::from_secs(20) || child::stopped() {
+            let _ = probe.kill();
+            let _ = probe.wait();
+            return Err(Failure::Driver(format!("O diagnóstico DirectX 12 foi interrompido. Veja {}.", path.display())));
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// Vulkan is the first choice on Radeon. If its driver setup refuses the
+/// device, Auto gets one chance to use a compatible DX12 adapter instead.
+pub(super) fn after_vulkan_failure(asked: &Asked, reporter: &Reporter) -> Result<Option<ExitCode>, Failure> {
+    if child::stopped() {
+        return Ok(None);
+    }
+    let mut resolved = asked.resolve()?;
+    let settings = &resolved.settings;
+    if settings.driver.game_engine != GameEngine::Auto {
+        return Ok(None);
+    }
+    let cards = driver::gpus();
+    let Some(card) = gpu(settings, &cards).filter(|card| card.vendor == AMD && supported(card)) else {
+        return Ok(None);
+    };
+    resolved.settings.driver.game_engine = GameEngine::DirectX12;
+    reporter.note("O driver Vulkan recusou a abertura. Tentando DirectX 12 nesta sessão.");
+    run_selected(&resolved, card, reporter, false)
+}
+
 pub(super) fn run_if_selected(asked: &Asked, reporter: &Reporter, warm: bool) -> Result<Option<ExitCode>, Failure> {
     let resolved = asked.resolve()?;
     let settings = &resolved.settings;
@@ -230,6 +349,15 @@ pub(super) fn run_if_selected(asked: &Asked, reporter: &Reporter, warm: bool) ->
         return if settings.driver.game_engine == GameEngine::Auto { Ok(None) }
         else { check(settings, &cards).map(|()| None) };
     };
+    run_selected(&resolved, card, reporter, warm)
+}
+
+fn run_selected(resolved: &Resolved, card: &Gpu, reporter: &Reporter, warm: bool) -> Result<Option<ExitCode>, Failure> {
+    let settings = &resolved.settings;
+    #[cfg(target_arch = "x86_64")]
+    if !std::arch::is_x86_feature_detected!("avx2") {
+        return Err(Failure::Requirement("Este jogo precisa de um processador com AVX2.".into()));
+    }
     let _lock = session::take_run_lock(&paths::state_home(), "LX AMD DirectX 12", resolved.profile.as_deref())?;
     let _watch = child::watch();
     let run = format!("{}-{}-dxr", clock::compact(clock::now()), std::process::id());
@@ -242,28 +370,40 @@ pub(super) fn run_if_selected(asked: &Asked, reporter: &Reporter, warm: bool) ->
     reporter.note("LX AMD DirectX 12 · preparando o motor para a placa selecionada.");
     writeln!(log, "LX AMD {} · DirectX 12 · GPU {:04x}:{}", LX_VERSION.trim(), card.vendor, card.device)
         .at(path.display())?;
-    let plan = prepare(settings, card, &log, warm)?;
-    if child::stopped() {
-        return Ok(Some(ExitCode::FAILURE));
-    }
+    let prepared = prepare(resolved, card, &log, warm).and_then(|plan| {
+        if !child::stopped() {
+            probe_driver(&plan, &log, &path)?;
+        }
+        Ok(plan)
+    });
+    if child::stopped() { return Ok(Some(ExitCode::FAILURE)); }
+    let mut plan = match prepared {
+        Ok(plan) => plan,
+        Err(failure) if !warm && settings.driver.game_engine == GameEngine::Auto => {
+            writeln!(log, "{failure}").at(path.display())?;
+            reporter.note("DirectX 12 indisponível nesta sessão. Abrindo com Vulkan.");
+            return Ok(None);
+        }
+        Err(failure) => return Err(failure),
+    };
     reporter.note(if warm { "LX DXR · preparando os pipelines registrados." } else { "LX DXR · abrindo o jogo." });
-    let mut game = Command::new(&plan.binary);
-    game.current_dir(plan.binary.parent().expect("validated executable"))
-        .args(&plan.arguments)
-        .stdin(Stdio::null())
-        .stdout(log.try_clone().at(path.display())?)
-        .stderr(log.try_clone().at(path.display())?)
-        .creation_flags(0x08000000);
-    for (key, _) in std::env::vars_os() {
-        let text = key.to_string_lossy().to_ascii_uppercase();
-        if ["LARP_", "DARNER_", "VICTORY_", "JAXE_", "LX_DXR_", "LX_MENU_", "VK_"].iter().any(|prefix| text.starts_with(prefix)) {
-            game.env_remove(key);
+    let mut status = run_game(&plan, &log)?;
+    if !warm && !status.success() && !child::stopped()
+        && plan.profile.get("LARP_FRAME_GENERATION").is_some_and(|mode| mode != "off")
+        && File::open(&path).is_ok_and(|file| startup_device_failure(BufReader::new(file).lines().map_while(Result::ok)))
+    {
+        reporter.note("O driver falhou na abertura. Tentando uma vez sem geração de quadros nesta sessão.");
+        writeln!(log, "LX DXR · nova tentativa sem geração de quadros ({status}).").at(path.display())?;
+        plan.profile.insert("LARP_FRAME_GENERATION".into(), "off".into());
+        plan.profile.insert("LARP_XESS_FG".into(), "0".into());
+        plan.profile.insert("LARP_REFLEX".into(), "off".into());
+        for key in ["LARP_STREAMLINE_DIR", "LARP_FG_BACKEND", "LARP_FG_PACE_MADE"] {
+            plan.profile.remove(key);
+        }
+        if !child::stopped() {
+            status = run_game(&plan, &log)?;
         }
     }
-    game.envs(plan.profile);
-    let mut game = game.spawn().at(plan.binary.display())?;
-    let _tracked = child::track(game.id() as i32);
-    let status = game.wait().at(plan.binary.display())?;
     if !status.success() && !child::stopped() {
         return Err(Failure::Game(format!("O LX DXR encerrou com {}. Confira o log em {}.", status, path.display())));
     }

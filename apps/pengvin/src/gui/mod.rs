@@ -993,8 +993,8 @@ impl App {
                         }
                         !display.neural_rendering && neural_issue.is_some()
                     }
-                    "display.frame_generation" => display.fidelityfx().preset().is_none()
-                        && display.frame_generation == crate::settings::FrameGeneration::Off,
+                    shared::FRAME_GENERATION => display.frame_generation == crate::settings::FrameGeneration::Off
+                        && matches!(&entry.shape, pengvin_core::config::Shape::Choice { options, .. } if options.len() <= 1),
                     "display.render_scale" => display.upscaler != pengvin_game::resolution::Upscaler::Title,
                     "display.hdr_peak" | "display.hdr_ui_white" => !display.hdr,
                     "display.perf_hud_scale" | "display.perf_hud_alpha" | "display.perf_hud_corner" => {

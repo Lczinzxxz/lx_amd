@@ -1,7 +1,7 @@
 //! Runs the published LX DirectX 12 engine through the same Play action.
 use std::collections::BTreeMap;
 use std::fs::{self, File};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Seek, SeekFrom, Write};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, ExitStatus, Stdio};
@@ -14,6 +14,7 @@ use pengvin_core::paths;
 use pengvin_game::frame_rate::Interval;
 use pengvin_game::resolution::{Fsr4Preset, Upscaler};
 use pengvin_gpu::console::Console;
+use pengvin_gpu::settings::Card;
 use pengvin_gpu::vk::{cuda::Architecture, host::{MenuFacts, Rdna}};
 use pengvin_hle::settings::SkipBink;
 use serde::Deserialize;
@@ -22,7 +23,7 @@ use super::failure::{At, Failure};
 use super::{Asked, Event, Reporter, child, clock, driver, record, session};
 #[cfg(feature = "launcher")]
 use crate::gui::preferences::Preferences;
-use crate::settings::{FrameGeneration, GameEngine, Resolved, Settings};
+use crate::settings::{Flag, FrameGeneration, GameEngine, Resolved, Settings, SettingsLayer, Vulkan};
 
 const ENGINE_FOLDER: &str = "motores/lx-dxr";
 const PLAN_SCRIPT: &str = "built-in/lx-dxr/Preparar-DXR.ps1";
@@ -268,10 +269,61 @@ fn engine_command(plan: &Plan, log: &File) -> Result<Command, Failure> {
     Ok(command)
 }
 
-fn run_game(plan: &Plan, log: &File) -> Result<ExitStatus, Failure> {
+fn pipeline_note(line: &str) -> Option<String> {
+    let (_, progress) = line.split_once("LX pipelines: ")?;
+    let count = |name| -> Option<u64> {
+        progress.split_whitespace().find_map(|field| {
+            let (key, value) = field.split_once('=')?;
+            (key == name).then_some(value)?.parse().ok()
+        })
+    };
+    if progress.starts_with("offline preparation progress ") {
+        let (completed, waiting) = (count("completed")?, count("waiting")?);
+        return Some(format!("Preparando shaders · {completed} pipelines prontos, {waiting} na fila."));
+    }
+    if progress.starts_with("progress ") && count("waiting")? > 0 {
+        let (made, reused) = (count("made")?, count("reused")?);
+        return Some(format!("Carregando DirectX 12 · {made} pipelines prontos, {reused} do cache."));
+    }
+    None
+}
+
+fn run_game(plan: &Plan, log: &File, path: &Path, reporter: &Reporter) -> Result<ExitStatus, Failure> {
+    let mut progress = File::open(path).ok().and_then(|mut file| {
+        file.seek(SeekFrom::End(0)).ok()?;
+        Some(BufReader::new(file))
+    });
     let mut game = engine_command(plan, log)?.args(&plan.arguments).spawn().at(plan.binary.display())?;
     let _tracked = child::track(game.id() as i32);
-    game.wait().at(plan.binary.display())
+    let mut held = child::HeldByWindows::default();
+    let mut line = Vec::new();
+    loop {
+        if let Some(status) = game.try_wait().at(plan.binary.display())?.or_else(|| held.ended(&game)) {
+            return Ok(status);
+        }
+        if let Some(reader) = &mut progress {
+            for _ in 0..256 {
+                match reader.read_until(b'\n', &mut line) {
+                    Ok(0) => break,
+                    Ok(_) if line.last() != Some(&b'\n') => break,
+                    Ok(_) => {}
+                    Err(_) => { progress = None; break; }
+                }
+                let plain = crate::logging::without_codes(&line);
+                let text = String::from_utf8_lossy(&plain);
+                if text.contains("the world: the first frame") {
+                    reporter.note("DirectX 12 · jogo aberto.");
+                    progress = None;
+                    break;
+                }
+                if let Some(note) = pipeline_note(&text) {
+                    reporter.note(&note);
+                }
+                line.clear();
+            }
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
 }
 
 /// Restart only for a device failure before the title presents its first frame.
@@ -279,7 +331,9 @@ fn startup_device_failure(lines: impl IntoIterator<Item = impl AsRef<str>>) -> b
     let mut failed = false;
     for line in lines {
         let line = line.as_ref();
-        if line.contains("resolution     title presented a ") {
+        if line.contains("resolution     title presented a ") || line.contains("the world: the first frame")
+            || line.contains("LX: story save loaded")
+        {
             return false;
         }
         failed |= line.contains("DXGI_ERROR_DEVICE_REMOVED") || line.contains("DXGI_ERROR_DEVICE_HUNG")
@@ -295,7 +349,51 @@ fn only_retries_device_failure_before_the_first_title_frame() {
     assert!(startup_device_failure(["DXGI_ERROR_DEVICE_HUNG"]));
     assert!(startup_device_failure([failure]));
     assert!(!startup_device_failure([presented, failure]));
+    assert!(!startup_device_failure(["LX: story save loaded slot=\"SARC0002\"", failure]));
     assert!(!startup_device_failure(["pipelines: driver declined cached blob"]));
+}
+
+#[test]
+fn reports_the_real_pipeline_counters_from_the_3080_log() {
+    assert_eq!(pipeline_note("LX pipelines: progress made=1266 waiting=1 compiled=115 reused=1151").as_deref(),
+        Some("Carregando DirectX 12 · 1266 pipelines prontos, 1151 do cache."));
+    assert_eq!(pipeline_note("LX pipelines: offline preparation progress catalog_queued=true completed=1116 waiting=3916").as_deref(),
+        Some("Preparando shaders · 1116 pipelines prontos, 3916 na fila."));
+    assert!(pipeline_note("LX pipelines: progress made=1266 waiting=0 reused=1151").is_none());
+}
+
+fn vulkan_fallback(settings: &Settings, vendor: u32, device: u32) -> Option<Flag> {
+    // Use the same card on hybrid PCs. Leave an explicitly configured Vulkan
+    // manifest alone instead of reporting a fallback that cannot use the RTX.
+    if settings.driver.game_engine != GameEngine::Auto || vendor != NVIDIA || settings.driver.overrides_icd() {
+        return None;
+    }
+    let mut layer = SettingsLayer::default();
+    layer.driver.game_engine = Some(GameEngine::Vulkan);
+    layer.driver.gpu = Some(Some(Card { vendor, device }));
+    layer.driver.vulkan = Some(Vulkan::Host);
+    layer.display.frame_generation = Some(FrameGeneration::Off);
+    layer.display.upscaler = Some(Upscaler::Off);
+    Some(Flag::new("Compatibilidade GeForce", layer))
+}
+
+#[test]
+fn automatic_fallback_keeps_the_selected_geforce() {
+    let mut settings = Settings::default();
+    let flag = vulkan_fallback(&settings, NVIDIA, 0x2206).expect("RTX 3080 in Automatic");
+    let loaded = crate::settings::resolve(None, None, &[flag]).expect("session settings");
+    assert_eq!(loaded.settings.driver.game_engine, GameEngine::Vulkan);
+    assert_eq!(loaded.settings.driver.gpu, Some(Card { vendor: NVIDIA, device: 0x2206 }));
+    assert_eq!(loaded.settings.driver.vulkan, Vulkan::Host);
+    assert_eq!(loaded.settings.display.frame_generation, FrameGeneration::Off);
+    assert!(vulkan_fallback(&settings, AMD, 0x7480).is_none());
+    settings.driver.game_engine = GameEngine::DirectX12;
+    assert!(vulkan_fallback(&settings, NVIDIA, 0x2206).is_none());
+}
+
+enum Outcome {
+    Finished(ExitCode),
+    UseVulkan(Flag),
 }
 
 /// Probe before the title is loaded, so Auto can change engines safely.
@@ -335,10 +433,13 @@ pub(super) fn after_vulkan_failure(asked: &Asked, reporter: &Reporter) -> Result
     };
     resolved.settings.driver.game_engine = GameEngine::DirectX12;
     reporter.note("O driver Vulkan recusou a abertura. Tentando DirectX 12 nesta sessão.");
-    run_selected(&resolved, card, reporter, false)
+    match run_selected(&resolved, card, reporter, false)? {
+        Outcome::Finished(code) => Ok(Some(code)),
+        Outcome::UseVulkan(_) => Ok(None),
+    }
 }
 
-pub(super) fn run_if_selected(asked: &Asked, reporter: &Reporter, warm: bool) -> Result<Option<ExitCode>, Failure> {
+pub(super) fn run_if_selected(asked: &mut Asked, reporter: &Reporter, warm: bool) -> Result<Option<ExitCode>, Failure> {
     let resolved = asked.resolve()?;
     let settings = &resolved.settings;
     if settings.driver.game_engine == GameEngine::Vulkan {
@@ -349,10 +450,17 @@ pub(super) fn run_if_selected(asked: &Asked, reporter: &Reporter, warm: bool) ->
         return if settings.driver.game_engine == GameEngine::Auto { Ok(None) }
         else { check(settings, &cards).map(|()| None) };
     };
-    run_selected(&resolved, card, reporter, warm)
+    match run_selected(&resolved, card, reporter, warm)? {
+        Outcome::Finished(code) => Ok(Some(code)),
+        Outcome::UseVulkan(flag) => {
+            asked.flags.push(flag);
+            reporter.note("DirectX 12 indisponível nesta sessão. Abrindo em Vulkan com a mesma GeForce.");
+            Ok(None)
+        }
+    }
 }
 
-fn run_selected(resolved: &Resolved, card: &Gpu, reporter: &Reporter, warm: bool) -> Result<Option<ExitCode>, Failure> {
+fn run_selected(resolved: &Resolved, card: &Gpu, reporter: &Reporter, warm: bool) -> Result<Outcome, Failure> {
     let settings = &resolved.settings;
     #[cfg(target_arch = "x86_64")]
     if !std::arch::is_x86_feature_detected!("avx2") {
@@ -376,21 +484,26 @@ fn run_selected(resolved: &Resolved, card: &Gpu, reporter: &Reporter, warm: bool
         }
         Ok(plan)
     });
-    if child::stopped() { return Ok(Some(ExitCode::FAILURE)); }
+    if child::stopped() { return Ok(Outcome::Finished(ExitCode::FAILURE)); }
+    let fallback = if warm { None } else {
+        card.device_id().and_then(|device| vulkan_fallback(settings, card.vendor, device))
+    };
     let mut plan = match prepared {
         Ok(plan) => plan,
-        Err(failure) if !warm && settings.driver.game_engine == GameEngine::Auto => {
-            writeln!(log, "{failure}").at(path.display())?;
-            reporter.note("DirectX 12 indisponível nesta sessão. Abrindo com Vulkan.");
-            return Ok(None);
+        Err(failure) => {
+            if let Some(flag) = fallback {
+                writeln!(log, "{failure}").at(path.display())?;
+                return Ok(Outcome::UseVulkan(flag));
+            }
+            return Err(failure);
         }
-        Err(failure) => return Err(failure),
     };
     reporter.note(if warm { "LX DXR · preparando os pipelines registrados." } else { "LX DXR · abrindo o jogo." });
-    let mut status = run_game(&plan, &log)?;
-    if !warm && !status.success() && !child::stopped()
+    let startup_failed = || !warm && !child::stopped()
+        && File::open(&path).is_ok_and(|file| startup_device_failure(BufReader::new(file).lines().map_while(Result::ok)));
+    let mut status = run_game(&plan, &log, &path, reporter)?;
+    if !status.success() && startup_failed()
         && plan.profile.get("LARP_FRAME_GENERATION").is_some_and(|mode| mode != "off")
-        && File::open(&path).is_ok_and(|file| startup_device_failure(BufReader::new(file).lines().map_while(Result::ok)))
     {
         reporter.note("O driver falhou na abertura. Tentando uma vez sem geração de quadros nesta sessão.");
         writeln!(log, "LX DXR · nova tentativa sem geração de quadros ({status}).").at(path.display())?;
@@ -401,11 +514,15 @@ fn run_selected(resolved: &Resolved, card: &Gpu, reporter: &Reporter, warm: bool
             plan.profile.remove(key);
         }
         if !child::stopped() {
-            status = run_game(&plan, &log)?;
+            status = run_game(&plan, &log, &path, reporter)?;
         }
     }
     if !status.success() && !child::stopped() {
+        if startup_failed() && let Some(flag) = fallback {
+            writeln!(log, "LX DXR · recuperação Vulkan da GeForce após falha do dispositivo ({status}).").at(path.display())?;
+            return Ok(Outcome::UseVulkan(flag));
+        }
         return Err(Failure::Game(format!("O LX DXR encerrou com {}. Confira o log em {}.", status, path.display())));
     }
-    Ok(Some(ExitCode::SUCCESS))
+    Ok(Outcome::Finished(ExitCode::SUCCESS))
 }

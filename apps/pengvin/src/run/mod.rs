@@ -418,7 +418,7 @@ pub(crate) fn measure(
     layer.title.mods = Some(None);
     asked.flags.insert(0, Flag::new("measurement", layer));
     Ok(started(
-        &asked,
+        asked,
         "pengvin measure",
         &Wanted {
             evidence: true,
@@ -487,7 +487,7 @@ pub fn run(args: Args) -> ExitCode {
         scene: args.scene.clone(),
         round: None,
     };
-    started(&asked, "pengvin run", &wanted, &reporter)
+    started(asked, "pengvin run", &wanted, &reporter)
 }
 
 /// The launcher's Play: its config file, profile and one-run flags, on the picked card.
@@ -498,23 +498,26 @@ pub fn play(mut asked: Asked, gpu: Option<(u32, u32)>, reporter: &Reporter) -> E
             Err(failure) => return refused(reporter, &[failure]),
         }
     }
-    started(&asked, "pengvin gui", &Wanted::default(), reporter)
+    started(asked, "pengvin gui", &Wanted::default(), reporter)
 }
 
 pub(crate) fn gpu_flag((vendor, device): (u32, u32)) -> Result<Flag, Failure> {
     Flag::set(&format!("driver.gpu={vendor:04x}:{device:04x}"))
 }
 
-fn started(asked: &Asked, command: &str, wanted: &Wanted<'_>, reporter: &Reporter) -> ExitCode {
+fn started(asked: Asked, command: &str, wanted: &Wanted<'_>, reporter: &Reporter) -> ExitCode {
     let play = !wanted.evidence && wanted.bench.is_none() && wanted.scene.is_none();
     #[cfg(windows)]
+    let mut asked = asked;
+    #[cfg(windows)]
     if play {
-        match dxr::run_if_selected(asked, reporter, false) {
+        match dxr::run_if_selected(&mut asked, reporter, false) {
             Ok(Some(code)) => return code,
             Ok(None) => {}
             Err(failure) => return refused(reporter, &[failure]),
         }
     }
+    let asked = &asked;
     let mut step = pengvin_core::diagnostics::StartupStep::Settings;
     let opened = if wanted.evidence {
         Session::measurement(asked)
@@ -1166,7 +1169,7 @@ pub(crate) fn prepare_shader_cache(
         asked.flags.push(gpu_flag(card).map_err(|failure| vec![failure])?);
     }
     #[cfg(windows)]
-    if dxr::run_if_selected(&asked, reporter, true).map_err(|failure| vec![failure])?.is_some() {
+    if dxr::run_if_selected(&mut asked, reporter, true).map_err(|failure| vec![failure])?.is_some() {
         return Ok(if child::stopped() { Passed::Interrupted } else { Passed::Done });
     }
     let session = Session::open(&asked, "LX AMD · shader preparation", session::Setup::Skip)?;

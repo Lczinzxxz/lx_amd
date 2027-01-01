@@ -250,7 +250,16 @@ if ($streamline) {
     $plan.Profile.LARP_REFLEX = 'on'
     $plan.Profile.Remove('LARP_FG_PACE_MADE')
 }
-if (!$Preparar) { $plan.Profile.LX_DXR_STARTUP_COMPUTE_PREFETCH = '1' }
+if (!$Preparar) {
+    $plan.Profile.LX_DXR_STARTUP_COMPUTE_PREFETCH = '1'
+    if ($graphics.Vendor -eq 'NVIDIA') {
+        # A required dispatch still waits for its pipeline. Start assembling it
+        # at bind time, and let idle workers prepare measured entry dependencies.
+        $plan.Profile.LARP_PIPELINE_ASK_AHEAD = '1'
+        $plan.Profile.LX_DXR_ENTRY_COMPUTE_HELPER = '1'
+        $plan.Profile.LX_DXR_ENTRY_COMPUTE_FLEX = '1'
+    }
+}
 # Limit decoded texture data without changing the separate pipeline cache.
 $plan.Profile.LARP_DSTORAGE_CACHE_GB = '12'
 # The motor bounds decompression by CPU size and available RAM.

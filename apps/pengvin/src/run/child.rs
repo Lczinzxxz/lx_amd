@@ -642,13 +642,13 @@ fn watch_group(pid: i32, stop: &dyn Fn() -> Option<Stop>) -> std::io::Result<Opt
 /// while they loaded. Its exit code is known then, though nothing that waits for it is woken.
 #[cfg(not(unix))]
 #[derive(Default)]
-struct HeldByWindows(Option<Instant>);
+pub(super) struct HeldByWindows(Option<Instant>);
 
 #[cfg(not(unix))]
 impl HeldByWindows {
     const GRACE: Duration = Duration::from_secs(20);
 
-    fn ended(&mut self, child: &std::process::Child) -> Option<std::process::ExitStatus> {
+    pub(super) fn ended(&mut self, child: &std::process::Child) -> Option<std::process::ExitStatus> {
         #[cfg(windows)]
         {
             use std::os::windows::{io::AsRawHandle, process::ExitStatusExt};
